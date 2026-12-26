@@ -129,7 +129,7 @@ class VeilVpnService : VpnService() {
             .dns(bootstrapDns)
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .dispatcher(dispatcher)
-            .connectionPool(ConnectionPool(2, 30, TimeUnit.SECONDS))
+            .connectionPool(ConnectionPool(1, 10, TimeUnit.SECONDS))
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(4, TimeUnit.SECONDS)
             .writeTimeout(4, TimeUnit.SECONDS)
@@ -252,10 +252,10 @@ class VeilVpnService : VpnService() {
             var lastNotifiedBlocked = VpnStateHolder.totalBlockedFast()
             while (isActive) {
                 val intervalMs = when {
-                    VpnStateHolder.isUiVisible.get() && activePrefs.ecoBatteryMode -> 2_000L
-                    VpnStateHolder.isUiVisible.get() -> 1_200L
-                    activePrefs.ecoBatteryMode -> 15_000L
-                    else -> 8_000L
+                    VpnStateHolder.isUiVisible.get() && activePrefs.ecoBatteryMode -> 3_000L
+                    VpnStateHolder.isUiVisible.get() -> 1_500L
+                    activePrefs.ecoBatteryMode -> 45_000L
+                    else -> 20_000L
                 }
                 delay(intervalMs)
                 val changed = VpnStateHolder.flushIfDirty(appendSparkline = VpnStateHolder.isUiVisible.get())

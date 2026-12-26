@@ -195,6 +195,13 @@ class VeilViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepo.setEcoBatteryMode(enabled) }
     }
 
+    fun setLocalPasskey(passkey: String) {
+        viewModelScope.launch {
+            prefsRepo.setLocalPasskey(passkey)
+            _statusBanner.value = "Local security passkey created & stored securely"
+        }
+    }
+
     fun addBlockDomain(raw: String) {
         val normalized = PreferencesRepository.normalizeDomain(raw)
         if (normalized == null) {

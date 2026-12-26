@@ -29,6 +29,8 @@ class PreferencesRepository(private val context: Context) {
         val MASK_IP_BY_DEFAULT = booleanPreferencesKey("mask_ip_by_default")
         val OLED_BLACK_MODE = booleanPreferencesKey("oled_black_mode")
         val ECO_BATTERY_MODE = booleanPreferencesKey("eco_battery_mode")
+        val LOCAL_PASSKEY = stringPreferencesKey("local_passkey")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val CUSTOM_BLOCKLIST = stringSetPreferencesKey("custom_blocklist")
         val CUSTOM_ALLOWLIST = stringSetPreferencesKey("custom_allowlist")
         val EXCLUDED_PACKAGES = stringSetPreferencesKey("excluded_packages")
@@ -49,6 +51,8 @@ class PreferencesRepository(private val context: Context) {
             maskIpByDefault = prefs[Keys.MASK_IP_BY_DEFAULT] ?: true,
             oledBlackMode = prefs[Keys.OLED_BLACK_MODE] ?: false,
             ecoBatteryMode = prefs[Keys.ECO_BATTERY_MODE] ?: true,
+            localPasskey = prefs[Keys.LOCAL_PASSKEY] ?: "",
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             customBlocklist = prefs[Keys.CUSTOM_BLOCKLIST] ?: emptySet(),
             customAllowlist = prefs[Keys.CUSTOM_ALLOWLIST] ?: emptySet(),
             excludedPackages = prefs[Keys.EXCLUDED_PACKAGES] ?: emptySet(),
@@ -102,6 +106,20 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setEcoBatteryMode(enabled: Boolean) {
         context.veilPreferencesStore.edit { it[Keys.ECO_BATTERY_MODE] = enabled }
+    }
+
+    suspend fun setLocalPasskey(passkey: String) {
+        context.veilPreferencesStore.edit {
+            it[Keys.LOCAL_PASSKEY] = passkey.trim()
+            it[Keys.ONBOARDING_COMPLETED] = true
+        }
+    }
+
+    suspend fun clearLocalPasskey() {
+        context.veilPreferencesStore.edit {
+            it[Keys.LOCAL_PASSKEY] = ""
+            it[Keys.ONBOARDING_COMPLETED] = false
+        }
     }
 
     suspend fun addBlockDomain(domain: String) {

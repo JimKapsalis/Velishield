@@ -97,6 +97,7 @@ import com.example.ui.components.GlassBackdrop
 import com.example.ui.screens.BlockerScreen
 import com.example.ui.screens.LeaksScreen
 import com.example.ui.screens.NetworkScreen
+import com.example.ui.screens.OnboardingAuthScreen
 import com.example.ui.screens.PrivacyScreen
 import com.example.ui.screens.ShieldScreen
 import com.example.ui.theme.EmeraldPrimary
@@ -156,7 +157,34 @@ private fun VeilShieldApp(viewModel: VeilViewModel = viewModel()) {
     var currentDestination by rememberSaveable { mutableStateOf(VeilDestination.SHIELD) }
     var isScreenActive by remember { mutableStateOf(true) }
     var heapUsageMb by remember { mutableIntStateOf(viewModel.currentHeapMb()) }
+    var isAuthenticated by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // If local passkey has not been created yet or user needs to unlock
+    val needsOnboarding = prefs.localPasskey.isBlank()
+    val isLocked = !needsOnboarding && !isAuthenticated
+
+    if (needsOnboarding || isLocked) {
+        VeilShieldTheme(oledPureBlack = prefs.oledBlackMode) {
+            GlassBackdrop(
+                oledPureBlack = prefs.oledBlackMode,
+                isProtected = false,
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    OnboardingAuthScreen(
+                        isUnlockMode = !needsOnboarding,
+                        onAuthSuccess = { passkey ->
+                            if (needsOnboarding) {
+                                viewModel.setLocalPasskey(passkey)
+                            }
+                            isAuthenticated = true
+                        },
+                    )
+                }
+            }
+        }
+        return
+    }
 
     // Tell VpnStateHolder when the UI is visible so background ticker throttles automatically
     DisposableEffect(lifecycleOwner) {

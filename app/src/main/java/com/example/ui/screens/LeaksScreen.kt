@@ -610,13 +610,7 @@ fun LeaksScreen(
                             }
                             Spacer(Modifier.height(12.dp))
                             HorizontalDivider(color = accent.copy(alpha = 0.25f))
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = "ZERO-KNOWLEDGE PROOF LOG (RAM ONLY)",
-                                style = MonoSmall,
-                                color = TextMuted,
-                            )
-                            Spacer(Modifier.height(4.dp))
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,

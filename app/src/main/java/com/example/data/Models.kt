@@ -141,6 +141,8 @@ data class UserPreferences(
     val maskIpByDefault: Boolean = true,
     val oledBlackMode: Boolean = false,
     val ecoBatteryMode: Boolean = true,
+    val localPasskey: String = "",
+    val onboardingCompleted: Boolean = false,
     val customBlocklist: Set<String> = emptySet(),
     val customAllowlist: Set<String> = emptySet(),
     val excludedPackages: Set<String> = emptySet(),

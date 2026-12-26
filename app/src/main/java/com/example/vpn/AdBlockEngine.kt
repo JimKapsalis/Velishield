@@ -99,6 +99,20 @@ object AdBlockEngine {
         "static.criteo.net",
         "ads.pubmatic.com",
         "match.adsrvr.org",
+        "s.youtube.com",
+        "video-stats.l.google.com",
+        "ads.youtube.com",
+        "pubads.g.doubleclick.net",
+        "pagead2.googlesyndication.com",
+        "googleads.g.doubleclick.net",
+        "securepubads.g.doubleclick.net",
+        "adservice.google.com",
+        "i.ytimg.com/vi_webp/", // placeholder or specific analytics domains
+        "yt3.ggpht.com",
+        "play.google.com/log",
+        "update.googleapis.com",
+        "telemetry.youtube.com",
+        "sputnik.youtube.com",
     )
 
     val trackerDomains: Set<String> = setOf(
@@ -163,6 +177,11 @@ object AdBlockEngine {
         "metrics.gstatic.com",
         "csi.gstatic.com",
         "bat.r.msn.com",
+        "youtube.com/api/stats/ads",
+        "google-analytics.l.google.com",
+        "in-app-analytics.goog",
+        "app-measurement.com",
+        "mobile-analytics.googleapis.com",
     )
 
     val telemetryDomains: Set<String> = setOf(
