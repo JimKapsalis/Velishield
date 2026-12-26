@@ -1,0 +1,6 @@
+{
+  "name": "VeilShield",
+  "description": "Zero-log privacy VPN tunnel with encrypted DNS-over-HTTPS, real-time ad & tracker blocking, IP leak inspection, and custom proxy profiles.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

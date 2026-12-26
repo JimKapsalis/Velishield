@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">VeilShield</string>
+    <string name="vpn_notification_channel_name">VeilShield Tunnel</string>
+    <string name="vpn_notification_channel_desc">Shows live status for the encrypted DNS VPN tunnel and in-memory threat counter.</string>
+    <string name="vpn_notification_title_active">VeilShield Active — Encrypted DNS</string>
+    <string name="vpn_notification_text_format">%1$s · %2$d blocked (RAM only)</string>
+    <string name="vpn_notification_disconnect">Disconnect</string>
+    <string name="cd_brand_logo">VeilShield emblem</string>
+    <string name="cd_panic_wipe">Purge RAM counters and reset session</string>
+    <string name="cd_connect_shield">Toggle encrypted DNS VPN tunnel</string>
+    <string name="cd_toggle_ip_mask">Toggle public IP visibility</string>
+    <string name="cd_refresh_exposure">Inspect current network exposure</string>
+    <string name="cd_hero_background">Encrypted mesh sphere backdrop</string>
+    <string name="cd_vault_banner">Zero-log volatile RAM glass vault</string>
+    <string name="cd_delete_rule">Remove rule</string>
+    <string name="cd_ping_resolvers">Measure DNS-over-HTTPS resolver latency</string>
+</resources>
