@@ -54,6 +54,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.AppTrackerAudit
 import com.example.data.BreachDetail
 import com.example.data.DeviceSecurityReport
 import com.example.data.EmailBreachReport
@@ -86,6 +87,7 @@ fun LeaksScreen(
     prefs: UserPreferences,
     vpnConnected: Boolean,
     deviceSecurityReport: DeviceSecurityReport?,
+    appTrackerAudits: List<AppTrackerAudit>,
     emailScanState: UiAsyncState<EmailBreachReport>,
     watchedReports: Map<String, UiAsyncState<EmailBreachReport>>,
     passwordCheckState: UiAsyncState<PasswordLeakResult>,
@@ -189,6 +191,7 @@ fun LeaksScreen(
             if (selectedMode == 0) {
                 PhoneSecuritySection(
                     report = deviceSecurityReport,
+                    appTrackerAudits = appTrackerAudits,
                     vpnConnected = vpnConnected,
                     onScanDevice = onScanDevice,
                     onEnableShield = onEnableShield,

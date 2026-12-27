@@ -61,10 +61,12 @@ fun AppUpdaterCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var repoInput by remember { mutableStateOf(savedRepoSlug) }
+    var repoInput by remember {
+        mutableStateOf(savedRepoSlug.ifBlank { AppUpdateChecker.DEFAULT_REPO_QUERY })
+    }
 
     LaunchedEffect(savedRepoSlug) {
-        if (savedRepoSlug.isNotBlank() && repoInput.isBlank()) {
+        if (savedRepoSlug.isNotBlank() && savedRepoSlug != repoInput) {
             repoInput = savedRepoSlug
         }
     }
@@ -125,7 +127,7 @@ fun AppUpdaterCard(
             value = repoInput,
             onValueChange = { repoInput = it },
             placeholder = {
-                Text("owner/VeilShield", style = MonoSmall, color = TextMuted)
+                Text("velishield or owner/velishield", style = MonoSmall, color = TextMuted)
             },
             singleLine = true,
             textStyle = MonoMedium.copy(color = TextPrimary),
@@ -259,7 +261,7 @@ fun AppUpdaterCard(
                             val sizeSuffix = info.apkSizeBytes?.let { bytes ->
                                 String.format(Locale.US, " (%.1f MB)", bytes / (1024.0 * 1024.0))
                             }.orEmpty()
-                            if (info.isUpdateAvailable) {
+                            if (info.isUpdateAvailable || info.apkDownloadUrl != null) {
                                 Button(
                                     onClick = { openVerifiedUrl(downloadUrl) },
                                     shape = RoundedCornerShape(10.dp),
@@ -275,7 +277,7 @@ fun AppUpdaterCard(
                                     Icon(VeilIcons.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = "Download$sizeSuffix",
+                                        text = if (info.isUpdateAvailable) "Download$sizeSuffix" else "Get APK$sizeSuffix",
                                         style = MaterialTheme.typography.labelLarge,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -294,7 +296,7 @@ fun AppUpdaterCard(
                                 Icon(VeilIcons.OpenInNew, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "Release Notes",
+                                    text = "Open GitHub",
                                     color = accent,
                                     style = MaterialTheme.typography.labelLarge,
                                     maxLines = 1,

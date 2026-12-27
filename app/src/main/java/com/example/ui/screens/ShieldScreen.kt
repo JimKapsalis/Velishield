@@ -118,27 +118,6 @@ fun ShieldScreen(
         }
     }
 
-    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(vpnState.status, vpnState.connectedSinceMillis, isScreenActive) {
-        while (isScreenActive && vpnState.status == VpnStatus.CONNECTED && vpnState.connectedSinceMillis > 0L) {
-            nowMillis = System.currentTimeMillis()
-            delay(1000)
-        }
-    }
-
-    val durationText = if (vpnState.status == VpnStatus.CONNECTED && vpnState.connectedSinceMillis > 0L) {
-        val elapsedSec = ((nowMillis - vpnState.connectedSinceMillis) / 1000L).coerceAtLeast(0L)
-        String.format(
-            Locale.US,
-            "%02d:%02d:%02d",
-            elapsedSec / 3600,
-            (elapsedSec % 3600) / 60,
-            elapsedSec % 60,
-        )
-    } else {
-        "00:00:00"
-    }
-
     val statusHeadline = when (vpnState.status) {
         VpnStatus.CONNECTED -> "Shield Protected"
         VpnStatus.CONNECTING -> "Establishing Tunnel"
@@ -225,10 +204,11 @@ fun ShieldScreen(
                             label = if (vpnState.status == VpnStatus.CONNECTED) "ENCRYPTED" else if (prefs.ecoBatteryMode) "ECO READY" else "STANDBY",
                             accentColor = if (vpnState.status == VpnStatus.CONNECTED) EmeraldPrimary else CyanAccent,
                         )
-                        Text(
-                            text = durationText,
-                            style = MonoMedium,
-                            color = if (vpnState.status == VpnStatus.CONNECTED) TextPrimary else TextMuted,
+                        SessionDurationText(
+                            connected = vpnState.status == VpnStatus.CONNECTED,
+                            connectedSinceMillis = vpnState.connectedSinceMillis,
+                            isScreenActive = isScreenActive,
+                            ecoBatteryMode = prefs.ecoBatteryMode,
                         )
                     }
 
@@ -818,6 +798,44 @@ private fun ProofDataRow(
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+@Composable
+private fun SessionDurationText(
+    connected: Boolean,
+    connectedSinceMillis: Long,
+    isScreenActive: Boolean,
+    ecoBatteryMode: Boolean,
+) {
+    var nowMillis by remember(connected, connectedSinceMillis) {
+        mutableLongStateOf(System.currentTimeMillis())
+    }
+    LaunchedEffect(connected, connectedSinceMillis, isScreenActive, ecoBatteryMode) {
+        val tickMs = if (ecoBatteryMode) 5_000L else 1_000L
+        while (isScreenActive && connected && connectedSinceMillis > 0L) {
+            nowMillis = System.currentTimeMillis()
+            delay(tickMs)
+        }
+    }
+
+    val durationText = if (connected && connectedSinceMillis > 0L) {
+        val elapsedSec = ((nowMillis - connectedSinceMillis) / 1000L).coerceAtLeast(0L)
+        String.format(
+            Locale.US,
+            "%02d:%02d:%02d",
+            elapsedSec / 3600,
+            (elapsedSec % 3600) / 60,
+            elapsedSec % 60,
+        )
+    } else {
+        "00:00:00"
+    }
+
+    Text(
+        text = durationText,
+        style = MonoMedium,
+        color = if (connected) TextPrimary else TextMuted,
+    )
 }
 
 private fun maskIpAddress(ip: String): String {

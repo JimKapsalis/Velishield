@@ -29,6 +29,17 @@ data class AppBlockStat(
     val blockedCount: Long,
 )
 
+data class AppTrackerAudit(
+    val appName: String,
+    val trackerHits: Long,
+    val telemetryHits: Long,
+    val adHits: Long,
+    val totalHits: Long,
+    val riskLevel: String,
+    val sampleDomains: List<String>,
+    val protectionSteps: List<String>,
+)
+
 data class DohResolver(
     val id: String,
     val name: String,
@@ -146,9 +157,11 @@ data class VpnRuntimeSnapshot(
     val lastError: String? = null,
     val history: List<TrafficSample> = emptyList(),
     val blockedByApp: List<AppBlockStat> = emptyList(),
+    val appTrackerAudits: List<AppTrackerAudit> = emptyList(),
     val liveTlsVersion: String = "",
     val liveCipherSuite: String = "",
     val liveCertFingerprint: String = "",
+    val screenPaused: Boolean = false,
 ) {
     val totalBlocked: Long
         get() = blockedAds + blockedTrackers + blockedTelemetry + blockedMalware + blockedCustom
@@ -169,6 +182,8 @@ data class UserPreferences(
     val maskIpByDefault: Boolean = true,
     val oledBlackMode: Boolean = false,
     val ecoBatteryMode: Boolean = true,
+    val vpnKillSwitch: Boolean = false,
+    val screenAutoVpn: Boolean = false,
     val passkeyHash: String = "",
     val vaultAccountId: String = "",
     val onboardingCompleted: Boolean = false,

@@ -27,25 +27,40 @@ import java.util.concurrent.TimeUnit
  */
 class SiteSecurityAuditor {
 
-    private val client = OkHttpClient.Builder()
-        .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .dispatcher(Dispatcher().apply {
-            maxRequests = 6
-            maxRequestsPerHost = 2
-        })
-        .connectionPool(ConnectionPool(2, 15, TimeUnit.SECONDS))
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .build()
+    private val clientLazy = lazy {
+        OkHttpClient.Builder()
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .dispatcher(Dispatcher().apply {
+                maxRequests = 4
+                maxRequestsPerHost = 2
+            })
+            .connectionPool(ConnectionPool(1, 10, TimeUnit.SECONDS))
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
+    private val client: OkHttpClient
+        get() = clientLazy.value
 
-    private val noRedirectClient = client.newBuilder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
-        .build()
+    private val noRedirectClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+    }
+
+    fun shutdown() {
+        if (clientLazy.isInitialized()) {
+            val c = clientLazy.value
+            runCatching { c.dispatcher.cancelAll() }
+            runCatching { c.connectionPool.evictAll() }
+            runCatching { c.dispatcher.executorService.shutdown() }
+        }
+    }
 
     suspend fun auditSite(rawInput: String): Result<SiteSecurityReport> = withContext(Dispatchers.IO) {
         val host = normalizeTargetHost(rawInput)

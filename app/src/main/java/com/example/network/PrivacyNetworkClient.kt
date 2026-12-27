@@ -35,16 +35,29 @@ class PrivacyNetworkClient {
     private val dnsMediaType = "application/dns-message".toMediaType()
     private val probeQueryBytes = DnsPacketUtils.buildSimpleQuery("example.com")
 
-    private val client = OkHttpClient.Builder()
-        .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-        .dispatcher(Dispatcher().apply {
-            maxRequests = 4
-            maxRequestsPerHost = 2
-        })
-        .connectionPool(ConnectionPool(2, 15, TimeUnit.SECONDS))
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(14, TimeUnit.SECONDS)
-        .build()
+    private val clientLazy = lazy {
+        OkHttpClient.Builder()
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .dispatcher(Dispatcher().apply {
+                maxRequests = 4
+                maxRequestsPerHost = 2
+            })
+            .connectionPool(ConnectionPool(1, 10, TimeUnit.SECONDS))
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(14, TimeUnit.SECONDS)
+            .build()
+    }
+    private val client: OkHttpClient
+        get() = clientLazy.value
+
+    fun shutdown() {
+        if (clientLazy.isInitialized()) {
+            val c = clientLazy.value
+            runCatching { c.dispatcher.cancelAll() }
+            runCatching { c.connectionPool.evictAll() }
+            runCatching { c.dispatcher.executorService.shutdown() }
+        }
+    }
 
     suspend fun inspectNetworkExposure(): Result<NetworkExposure> = withContext(Dispatchers.IO) {
         try {

@@ -1,20 +1,25 @@
 package com.example.vpn
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.os.Process
 import android.system.OsConstants
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.BlockCategory
@@ -30,7 +35,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
@@ -72,6 +79,40 @@ class VeilVpnService : VpnService() {
     private var activePrefs: UserPreferences = UserPreferences()
     private var activeDohClient: OkHttpClient? = null
     private val inFlightLimit = Semaphore(MAX_CONCURRENT_DOH)
+    private val tunnelMutex = Mutex()
+    @Volatile
+    private var lastRecordedHandshakeKey: String = ""
+    @Volatile
+    private var screenReceiverRegistered: Boolean = false
+    @Volatile
+    private var isPausedForScreenLock: Boolean = false
+
+    private val screenStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (!activePrefs.screenAutoVpn) return
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    serviceScope.launch {
+                        tunnelMutex.withLock { pauseTunnelForScreenLockLocked() }
+                    }
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    serviceScope.launch {
+                        tunnelMutex.withLock { resumeTunnelFromScreenUnlockLocked() }
+                    }
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    val km = getSystemService(KeyguardManager::class.java)
+                    val locked = runCatching { km?.isKeyguardLocked == true }.getOrDefault(false)
+                    if (!locked) {
+                        serviceScope.launch {
+                            tunnelMutex.withLock { resumeTunnelFromScreenUnlockLocked() }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     private val dnsMessageMediaType = "application/dns-message".toMediaType()
 
@@ -167,27 +208,85 @@ class VeilVpnService : VpnService() {
                 serviceScope.launch {
                     val repo = PreferencesRepository(applicationContext)
                     val prefs = repo.preferencesFlow.first()
-                    activePrefs = prefs
-                    AdBlockEngine.updateFromPreferences(prefs)
-                    dnsCache.clear()
-                    VpnStateHolder.updateCacheSize(0)
-                    startOrRestartTunnel(prefs)
+                    tunnelMutex.withLock {
+                        activePrefs = prefs
+                        AdBlockEngine.updateFromPreferences(prefs)
+                        syncScreenStateReceiver(prefs.screenAutoVpn)
+                        dnsCache.clear()
+                        VpnStateHolder.updateCacheSize(0)
+                        if (!isPausedForScreenLock) {
+                            startOrRestartTunnelLocked(prefs)
+                        }
+                    }
                 }
             }
             else -> {
                 ensureNotificationChannel()
-                promoteToForeground(activeResolverLabel(), VpnStateHolder.totalBlockedFast())
+                promoteToForeground(activeResolverLabel(), VpnStateHolder.totalBlockedFast(), isStandby = false)
                 startPrefsObserver()
                 serviceScope.launch {
                     val repo = PreferencesRepository(applicationContext)
                     val prefs = repo.preferencesFlow.first()
-                    activePrefs = prefs
-                    AdBlockEngine.updateFromPreferences(prefs)
-                    startOrRestartTunnel(prefs)
+                    tunnelMutex.withLock {
+                        activePrefs = prefs
+                        AdBlockEngine.updateFromPreferences(prefs)
+                        syncScreenStateReceiver(prefs.screenAutoVpn)
+                        val pm = getSystemService(PowerManager::class.java)
+                        val screenOn = runCatching { pm?.isInteractive != false }.getOrDefault(true)
+                        if (prefs.screenAutoVpn && !screenOn) {
+                            pauseTunnelForScreenLockLocked()
+                        } else {
+                            startOrRestartTunnelLocked(prefs)
+                        }
+                    }
                 }
             }
         }
         return START_STICKY
+    }
+
+    private fun syncScreenStateReceiver(enabled: Boolean) {
+        if (enabled && !screenReceiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            runCatching {
+                ContextCompat.registerReceiver(
+                    this,
+                    screenStateReceiver,
+                    filter,
+                    ContextCompat.RECEIVER_EXPORTED,
+                )
+                screenReceiverRegistered = true
+            }
+        } else if (!enabled && screenReceiverRegistered) {
+            unregisterScreenStateReceiver()
+        }
+    }
+
+    private fun unregisterScreenStateReceiver() {
+        if (screenReceiverRegistered) {
+            runCatching { unregisterReceiver(screenStateReceiver) }
+            screenReceiverRegistered = false
+        }
+    }
+
+    private fun pauseTunnelForScreenLockLocked() {
+        if (!activePrefs.screenAutoVpn || isPausedForScreenLock) return
+        isPausedForScreenLock = true
+        stopTunnelOnly()
+        val (resolverName, dohUrl, _) = resolveTarget(activePrefs)
+        VpnStateHolder.setScreenStandby(resolverName, dohUrl)
+        promoteToForeground(resolverName, VpnStateHolder.totalBlockedFast(), isStandby = true)
+    }
+
+    private fun resumeTunnelFromScreenUnlockLocked() {
+        if (!activePrefs.screenAutoVpn) return
+        if (!isPausedForScreenLock && vpnInterface != null) return
+        isPausedForScreenLock = false
+        startOrRestartTunnelLocked(activePrefs)
     }
 
     private fun startPrefsObserver() {
@@ -201,8 +300,18 @@ class VeilVpnService : VpnService() {
                     prefs.blockMalware != activePrefs.blockMalware ||
                     prefs.customBlocklist != activePrefs.customBlocklist ||
                     prefs.customAllowlist != activePrefs.customAllowlist
+                val prevAutoVpn = activePrefs.screenAutoVpn
                 activePrefs = prefs
                 AdBlockEngine.updateFromPreferences(prefs)
+                if (prefs.screenAutoVpn != prevAutoVpn) {
+                    syncScreenStateReceiver(prefs.screenAutoVpn)
+                    if (!prefs.screenAutoVpn && isPausedForScreenLock) {
+                        isPausedForScreenLock = false
+                        stopTunnel()
+                        stopSelf()
+                        return@collect
+                    }
+                }
                 if (filterChanged) {
                     dnsCache.clear()
                     VpnStateHolder.updateCacheSize(0)
@@ -221,7 +330,7 @@ class VeilVpnService : VpnService() {
 
     private fun activeResolverLabel(): String = resolveTarget(activePrefs).first
 
-    private fun startOrRestartTunnel(prefs: UserPreferences) {
+    private fun startOrRestartTunnelLocked(prefs: UserPreferences) {
         val (resolverName, dohUrl, bootstrapIp) = resolveTarget(prefs)
         VpnStateHolder.setConnecting(resolverName, dohUrl)
 
@@ -274,8 +383,9 @@ class VeilVpnService : VpnService() {
         activeDohClient = dohClient
         val connectivityManager = getSystemService(ConnectivityManager::class.java)
 
+        isPausedForScreenLock = false
         VpnStateHolder.setConnected(resolverName, dohUrl)
-        promoteToForeground(resolverName, VpnStateHolder.totalBlockedFast())
+        promoteToForeground(resolverName, VpnStateHolder.totalBlockedFast(), isStandby = false)
 
         // Zero-wakeup event-driven coalescer: completely suspended when idle!
         tickerJob = serviceScope.launch {
@@ -326,7 +436,7 @@ class VeilVpnService : VpnService() {
                         }
                         val appSource = resolvePacketAppLabel(connectivityManager, parsed)
                             ?: evaluation.sourceLabel
-                        VpnStateHolder.recordBlocked(evaluation.category, appSource)
+                        VpnStateHolder.recordBlocked(evaluation.category, appSource, parsed.queryDomain)
                         continue
                     }
 
@@ -356,7 +466,7 @@ class VeilVpnService : VpnService() {
                                 primaryDohUrl = dohUrl,
                                 primaryBootstrapIp = bootstrapIp,
                                 queryPayload = parsed.dnsPayload,
-                                strictDohOnly = activePrefs.strictDohOnly,
+                                strictDohOnly = activePrefs.strictDohOnly || activePrefs.vpnKillSwitch,
                             )
 
                             // Layer 2A: CNAME-cloaking inspection defeats first-party disguised ad/tracker subdomains
@@ -377,7 +487,7 @@ class VeilVpnService : VpnService() {
                                     }
                                     val appSource = resolvePacketAppLabel(connectivityManager, parsed)
                                         ?: cnameBlocked.sourceLabel
-                                    VpnStateHolder.recordBlocked(cnameBlocked.category, appSource)
+                                    VpnStateHolder.recordBlocked(cnameBlocked.category, appSource, parsed.queryDomain)
                                 } catch (_: Exception) {
                                 }
                                 return@withPermit
@@ -404,7 +514,7 @@ class VeilVpnService : VpnService() {
                                 if (upstreamBlocked) {
                                     val appSource = resolvePacketAppLabel(connectivityManager, parsed)
                                         ?: AdBlockEngine.classifySourceEcosystem(parsed.queryDomain, BlockCategory.ADS)
-                                    VpnStateHolder.recordBlocked(BlockCategory.ADS, appSource)
+                                    VpnStateHolder.recordBlocked(BlockCategory.ADS, appSource, parsed.queryDomain)
                                 } else if (dnsReply != null) {
                                     VpnStateHolder.recordEncryptedAllowed(usedFallback)
                                 }
@@ -500,20 +610,24 @@ class VeilVpnService : VpnService() {
             client.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
                     response.handshake?.let { hs ->
-                        val certFp = runCatching {
-                            val certBytes = hs.peerCertificates.firstOrNull()?.encoded
-                            if (certBytes != null) {
-                                java.security.MessageDigest.getInstance("SHA-256")
-                                    .digest(certBytes)
-                                    .take(8)
-                                    .joinToString(":") { "%02X".format(it) }
-                            } else ""
-                        }.getOrDefault("")
-                        VpnStateHolder.recordTlsHandshake(
-                            tlsVersion = hs.tlsVersion.javaName,
-                            cipherSuite = hs.cipherSuite.javaName,
-                            certFingerprint = certFp,
-                        )
+                        val handshakeKey = "${hs.tlsVersion.javaName}|${hs.cipherSuite.javaName}|$dohUrl"
+                        if (handshakeKey != lastRecordedHandshakeKey) {
+                            lastRecordedHandshakeKey = handshakeKey
+                            val certFp = runCatching {
+                                val certBytes = hs.peerCertificates.firstOrNull()?.encoded
+                                if (certBytes != null) {
+                                    java.security.MessageDigest.getInstance("SHA-256")
+                                        .digest(certBytes)
+                                        .take(8)
+                                        .joinToString(":") { "%02X".format(it) }
+                                } else ""
+                            }.getOrDefault("")
+                            VpnStateHolder.recordTlsHandshake(
+                                tlsVersion = hs.tlsVersion.javaName,
+                                cipherSuite = hs.cipherSuite.javaName,
+                                certFingerprint = certFp,
+                            )
+                        }
                     }
                     val bytes = response.body?.bytes()
                     if (bytes != null && bytes.size >= 12) bytes else null
@@ -553,14 +667,18 @@ class VeilVpnService : VpnService() {
         activeDohClient?.let { client ->
             runCatching { client.dispatcher.cancelAll() }
             runCatching { client.connectionPool.evictAll() }
+            runCatching { client.dispatcher.executorService.shutdown() }
         }
         activeDohClient = null
+        lastRecordedHandshakeKey = ""
         dnsCache.clear()
         uidLabelCache.clear()
         VpnStateHolder.updateCacheSize(0)
     }
 
     private fun stopTunnel() {
+        isPausedForScreenLock = false
+        unregisterScreenStateReceiver()
         stopTunnelOnly()
         VpnStateHolder.setDisconnected()
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
@@ -593,7 +711,11 @@ class VeilVpnService : VpnService() {
         }
     }
 
-    private fun buildNotification(resolverName: String, blockedCount: Long): Notification {
+    private fun buildNotification(
+        resolverName: String,
+        blockedCount: Long,
+        isStandby: Boolean = false,
+    ): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -614,11 +736,20 @@ class VeilVpnService : VpnService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val text = getString(R.string.vpn_notification_text_format, resolverName, blockedCount)
+        val title = if (isStandby) {
+            getString(R.string.vpn_notification_title_standby)
+        } else {
+            getString(R.string.vpn_notification_title_active)
+        }
+        val text = if (isStandby) {
+            getString(R.string.vpn_notification_text_standby)
+        } else {
+            getString(R.string.vpn_notification_text_format, resolverName, blockedCount)
+        }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle(getString(R.string.vpn_notification_title_active))
+            .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -633,8 +764,12 @@ class VeilVpnService : VpnService() {
             .build()
     }
 
-    private fun promoteToForeground(resolverName: String, blockedCount: Long) {
-        val notification = buildNotification(resolverName, blockedCount)
+    private fun promoteToForeground(
+        resolverName: String,
+        blockedCount: Long,
+        isStandby: Boolean = false,
+    ) {
+        val notification = buildNotification(resolverName, blockedCount, isStandby = isStandby)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 NOTIFICATION_ID,
@@ -648,7 +783,7 @@ class VeilVpnService : VpnService() {
 
     private fun updateNotification(resolverName: String, blockedCount: Long) {
         val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, buildNotification(resolverName, blockedCount))
+        manager.notify(NOTIFICATION_ID, buildNotification(resolverName, blockedCount, isStandby = isPausedForScreenLock))
     }
 
     companion object {

@@ -46,10 +46,15 @@ import kotlinx.coroutines.withContext
 class VeilViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefsRepo = PreferencesRepository(application)
-    private val networkClient = PrivacyNetworkClient()
-    private val siteAuditor = SiteSecurityAuditor()
-    private val deviceAuditor = DeviceSecurityAuditor()
-    private val updateChecker = AppUpdateChecker()
+    private val networkClientLazy = lazy { PrivacyNetworkClient() }
+    private val siteAuditorLazy = lazy { SiteSecurityAuditor() }
+    private val deviceAuditorLazy = lazy { DeviceSecurityAuditor() }
+    private val updateCheckerLazy = lazy { AppUpdateChecker() }
+
+    private val networkClient: PrivacyNetworkClient get() = networkClientLazy.value
+    private val siteAuditor: SiteSecurityAuditor get() = siteAuditorLazy.value
+    private val deviceAuditor: DeviceSecurityAuditor get() = deviceAuditorLazy.value
+    private val updateChecker: AppUpdateChecker get() = updateCheckerLazy.value
 
     private val _isPrefsLoaded = MutableStateFlow(false)
     val isPrefsLoaded: StateFlow<Boolean> = _isPrefsLoaded.asStateFlow()
@@ -272,6 +277,28 @@ class VeilViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepo.setEcoBatteryMode(enabled) }
     }
 
+    fun setVpnKillSwitch(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setVpnKillSwitch(enabled)
+            _statusBanner.value = if (enabled) {
+                "VPN Kill Switch armed (zero plaintext fallback)"
+            } else {
+                "VPN Kill Switch disabled"
+            }
+        }
+    }
+
+    fun setScreenAutoVpn(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setScreenAutoVpn(enabled)
+            _statusBanner.value = if (enabled) {
+                "Auto-VPN enabled: opens on phone unlock, closes on screen lock"
+            } else {
+                "Auto-VPN on phone unlock/lock disabled"
+            }
+        }
+    }
+
     fun createLocalVault(passkey: String, accountId: String, onDone: () -> Unit) {
         viewModelScope.launch {
             val hashed = withContext(Dispatchers.Default) {
@@ -476,22 +503,18 @@ class VeilViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun checkForAppUpdate(rawRepoInput: String) {
-        val effectiveInput = rawRepoInput.trim().ifBlank { preferences.value.updateRepoSlug }
-        val normalized = AppUpdateChecker.normalizeRepoSlug(effectiveInput)
-        if (normalized == null) {
-            _updateState.value = UiAsyncState.Error(
-                "Enter your GitHub repo (e.g. username/VeilShield) to check for releases."
-            )
-            return
-        }
+        val effectiveInput = rawRepoInput.trim()
+            .ifBlank { preferences.value.updateRepoSlug }
+            .ifBlank { AppUpdateChecker.DEFAULT_REPO_QUERY }
+
         viewModelScope.launch {
-            prefsRepo.setUpdateRepoSlug(normalized)
             _updateState.value = UiAsyncState.Loading
-            val result = updateChecker.checkForUpdate(normalized, BuildConfig.VERSION_NAME)
+            val result = updateChecker.checkForUpdate(effectiveInput, BuildConfig.VERSION_NAME)
             _updateState.value = result.fold(
                 onSuccess = { info ->
+                    prefsRepo.setUpdateRepoSlug(info.repoSlug)
                     if (info.isUpdateAvailable) {
-                        _statusBanner.value = "Update v${info.latestVersion} available on GitHub"
+                        _statusBanner.value = "Update v${info.latestVersion} available on ${info.repoSlug}"
                     }
                     UiAsyncState.Success(info)
                 },
@@ -553,5 +576,12 @@ class VeilViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearStatusBanner() {
         _statusBanner.value = null
+    }
+
+    override fun onCleared() {
+        if (networkClientLazy.isInitialized()) networkClientLazy.value.shutdown()
+        if (siteAuditorLazy.isInitialized()) siteAuditorLazy.value.shutdown()
+        if (updateCheckerLazy.isInitialized()) updateCheckerLazy.value.shutdown()
+        super.onCleared()
     }
 }

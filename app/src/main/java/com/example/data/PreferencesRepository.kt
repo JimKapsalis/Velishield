@@ -29,6 +29,8 @@ class PreferencesRepository(private val context: Context) {
         val MASK_IP_BY_DEFAULT = booleanPreferencesKey("mask_ip_by_default")
         val OLED_BLACK_MODE = booleanPreferencesKey("oled_black_mode")
         val ECO_BATTERY_MODE = booleanPreferencesKey("eco_battery_mode")
+        val VPN_KILL_SWITCH = booleanPreferencesKey("vpn_kill_switch")
+        val SCREEN_AUTO_VPN = booleanPreferencesKey("screen_auto_vpn")
         val LOCAL_PASSKEY_LEGACY = stringPreferencesKey("local_passkey")
         val PASSKEY_HASH = stringPreferencesKey("passkey_hash")
         val VAULT_ACCOUNT_ID = stringPreferencesKey("vault_account_id")
@@ -57,6 +59,8 @@ class PreferencesRepository(private val context: Context) {
             maskIpByDefault = prefs[Keys.MASK_IP_BY_DEFAULT] ?: true,
             oledBlackMode = prefs[Keys.OLED_BLACK_MODE] ?: false,
             ecoBatteryMode = prefs[Keys.ECO_BATTERY_MODE] ?: true,
+            vpnKillSwitch = prefs[Keys.VPN_KILL_SWITCH] ?: false,
+            screenAutoVpn = prefs[Keys.SCREEN_AUTO_VPN] ?: false,
             passkeyHash = storedHash,
             vaultAccountId = prefs[Keys.VAULT_ACCOUNT_ID] ?: "",
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
@@ -114,6 +118,17 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setEcoBatteryMode(enabled: Boolean) {
         context.veilPreferencesStore.edit { it[Keys.ECO_BATTERY_MODE] = enabled }
+    }
+
+    suspend fun setVpnKillSwitch(enabled: Boolean) {
+        context.veilPreferencesStore.edit {
+            it[Keys.VPN_KILL_SWITCH] = enabled
+            if (enabled) it[Keys.STRICT_DOH_ONLY] = true
+        }
+    }
+
+    suspend fun setScreenAutoVpn(enabled: Boolean) {
+        context.veilPreferencesStore.edit { it[Keys.SCREEN_AUTO_VPN] = enabled }
     }
 
     suspend fun saveLocalVaultCredentials(passkeyHash: String, accountId: String) {

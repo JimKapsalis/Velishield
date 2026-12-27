@@ -378,6 +378,7 @@ private fun VeilShieldApp(viewModel: VeilViewModel = viewModel()) {
                                             prefs = prefs,
                                             vpnConnected = vpnState.status == VpnStatus.CONNECTED,
                                             deviceSecurityReport = deviceSecurityReport,
+                                            appTrackerAudits = vpnState.appTrackerAudits,
                                             emailScanState = emailScanState,
                                             watchedReports = watchedReports,
                                             passwordCheckState = passwordCheckState,
@@ -409,12 +410,20 @@ private fun VeilShieldApp(viewModel: VeilViewModel = viewModel()) {
                                             prefs = prefs,
                                             heapUsageMb = heapUsageMb,
                                             dnsCacheEntries = vpnState.cacheSize,
+                                            screenPaused = vpnState.screenPaused,
                                             updateState = updateState,
                                             onToggleStrictDoh = viewModel::setStrictDohOnly,
                                             onToggleIpv6Guard = viewModel::setIpv6LeakGuard,
                                             onToggleMaskIp = viewModel::setMaskIpByDefault,
                                             onToggleOledMode = viewModel::setOledBlackMode,
                                             onToggleEcoMode = viewModel::setEcoBatteryMode,
+                                            onToggleKillSwitch = viewModel::setVpnKillSwitch,
+                                            onToggleScreenAutoVpn = { enabled ->
+                                                viewModel.setScreenAutoVpn(enabled)
+                                                if (enabled && vpnState.status != VpnStatus.CONNECTED && vpnState.status != VpnStatus.CONNECTING) {
+                                                    handleToggleVpn()
+                                                }
+                                            },
                                             onAddExcludedPackage = viewModel::addExcludedPackage,
                                             onRemoveExcludedPackage = viewModel::removeExcludedPackage,
                                             onCheckForUpdate = viewModel::checkForAppUpdate,

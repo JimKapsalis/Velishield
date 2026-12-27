@@ -76,12 +76,15 @@ fun PrivacyScreen(
     prefs: UserPreferences,
     heapUsageMb: Int,
     dnsCacheEntries: Int,
+    screenPaused: Boolean,
     updateState: UiAsyncState<AppUpdateInfo>,
     onToggleStrictDoh: (Boolean) -> Unit,
     onToggleIpv6Guard: (Boolean) -> Unit,
     onToggleMaskIp: (Boolean) -> Unit,
     onToggleOledMode: (Boolean) -> Unit,
     onToggleEcoMode: (Boolean) -> Unit,
+    onToggleKillSwitch: (Boolean) -> Unit,
+    onToggleScreenAutoVpn: (Boolean) -> Unit,
     onAddExcludedPackage: (String) -> Unit,
     onRemoveExcludedPackage: (String) -> Unit,
     onCheckForUpdate: (String) -> Unit,
@@ -281,15 +284,14 @@ fun PrivacyScreen(
                 )
             }
 
-            // System Kill Switch Launcher
+            // Kill Switch & Screen-Linked Auto-VPN Card
             VeilCard(
-                modifier = Modifier
-                    .clickable {
-                        runCatching {
-                            context.startActivity(Intent("android.settings.VPN_SETTINGS"))
-                        }
-                    }
-                    .testTag("kill_switch_settings_card"),
+                borderColor = if (prefs.vpnKillSwitch || prefs.screenAutoVpn) {
+                    EmeraldPrimary.copy(alpha = 0.48f)
+                } else {
+                    null
+                },
+                contentPadding = 14.dp,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -298,35 +300,70 @@ fun PrivacyScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .background(CyanAccent.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(VeilIcons.Security, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(20.dp))
-                        }
-                        Column {
-                            Text(
-                                text = "System Kill Switch",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = TextPrimary,
-                            )
-                            Text(
-                                text = "Enable Always-on VPN & Block connections without VPN",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
-                            )
-                        }
+                        Icon(
+                            imageVector = VeilIcons.PowerSettingsNew,
+                            contentDescription = null,
+                            tint = if (prefs.vpnKillSwitch || prefs.screenAutoVpn) EmeraldPrimary else CyanAccent,
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Text(
+                            text = "Kill Switch & Auto-VPN",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                        )
                     }
-                    Icon(
-                        imageVector = VeilIcons.OpenInNew,
-                        contentDescription = "Open VPN settings",
-                        tint = CyanAccent,
-                        modifier = Modifier.size(20.dp),
+                    StatusPill(
+                        label = when {
+                            screenPaused -> "LOCK STANDBY"
+                            prefs.vpnKillSwitch && prefs.screenAutoVpn -> "FULL ARMED"
+                            prefs.vpnKillSwitch || prefs.screenAutoVpn -> "ARMED"
+                            else -> "OFF"
+                        },
+                        accentColor = if (prefs.vpnKillSwitch || prefs.screenAutoVpn) EmeraldPrimary else TextMuted,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                ToggleRow(
+                    icon = VeilIcons.PowerSettingsNew,
+                    iconTint = EmeraldPrimary,
+                    title = "Auto-VPN on Phone Open / Close",
+                    subtitle = "Opens VPN automatically when you unlock your phone and closes VPN when the screen locks",
+                    checked = prefs.screenAutoVpn,
+                    onCheckedChange = onToggleScreenAutoVpn,
+                    testTag = "privacy_toggle_screen_auto_vpn",
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                ToggleRow(
+                    icon = VeilIcons.Security,
+                    iconTint = CoralAlert,
+                    title = "VPN Kill Switch (Fail-Closed)",
+                    subtitle = "Blocks all plaintext DNS fallback and drops unencrypted leaks if the tunnel drops",
+                    checked = prefs.vpnKillSwitch,
+                    onCheckedChange = onToggleKillSwitch,
+                    testTag = "privacy_toggle_kill_switch",
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent("android.settings.VPN_SETTINGS"))
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("kill_switch_settings_card"),
+                ) {
+                    Icon(VeilIcons.OpenInNew, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Android OS Kill Switch Settings",
+                        color = CyanAccent,
+                        style = MaterialTheme.typography.labelLarge,
                     )
                 }
             }

@@ -465,4 +465,34 @@ class VeilEngineTest {
         assertEquals(DeviceCheckStatus.SAFE, hardened.wifi.safetyStatus)
         assertEquals("WI-FI SHIELDED BY VPN", hardened.wifi.safetyVerdict)
     }
+
+    @Test
+    fun appTrackerAudits_screenStandby_andVelishieldUpdaterHelpers() {
+        // Screen standby & reconnect transitions
+        VpnStateHolder.setScreenStandby("AdGuard DNS", "https://dns.adguard-dns.com/dns-query")
+        assertTrue(VpnStateHolder.state.value.screenPaused)
+        VpnStateHolder.setConnected("AdGuard DNS", "https://dns.adguard-dns.com/dns-query")
+        assertFalse(VpnStateHolder.state.value.screenPaused)
+
+        // Live per-app tracker audits in RAM
+        VpnStateHolder.purgeRamCounters()
+        VpnStateHolder.recordBlocked(BlockCategory.TRACKERS, "Meta & Social Trackers", "graph.facebook.com")
+        VpnStateHolder.recordBlocked(BlockCategory.TRACKERS, "Meta & Social Trackers", "pixel.facebook.com")
+        VpnStateHolder.recordBlocked(BlockCategory.TELEMETRY, "OEM Telemetry", "data.mistat.xiaomi.com")
+        VpnStateHolder.flushIfDirty(appendSparkline = false)
+
+        val audits = VpnStateHolder.state.value.appTrackerAudits
+        assertEquals(2, audits.size)
+        val meta = audits.first { it.appName == "Meta & Social Trackers" }
+        assertEquals(2L, meta.trackerHits)
+        assertTrue(meta.sampleDomains.contains("graph.facebook.com"))
+        assertTrue(meta.protectionSteps.size >= 3)
+        VpnStateHolder.purgeRamCounters()
+
+        // GitHub velishield short repo discovery & Gradle version extraction
+        assertEquals("velishield", AppUpdateChecker.extractShortRepoQuery("velishield"))
+        assertEquals("velishield", AppUpdateChecker.extractShortRepoQuery("https://github.com/velishield"))
+        assertEquals(null, AppUpdateChecker.extractShortRepoQuery("user/velishield"))
+        assertEquals("1.3", AppUpdateChecker.extractVersionNameFromGradle("defaultConfig { versionName = \"1.3\" }"))
+    }
 }

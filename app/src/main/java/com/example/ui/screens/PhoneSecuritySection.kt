@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.AppTrackerAudit
 import com.example.data.DeviceCheckItem
 import com.example.data.DeviceCheckStatus
 import com.example.data.DeviceFixAction
@@ -65,6 +66,7 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun PhoneSecuritySection(
     report: DeviceSecurityReport?,
+    appTrackerAudits: List<AppTrackerAudit>,
     vpnConnected: Boolean,
     onScanDevice: () -> Unit,
     onEnableShield: () -> Unit,
@@ -240,6 +242,14 @@ fun PhoneSecuritySection(
         WifiSafetyCard(
             wifi = report.wifi,
             onOpenWifiSettings = { openSystemSettings(context, Settings.ACTION_WIFI_SETTINGS) },
+        )
+
+        // Live Apps Tracking You & How to Stay Protected
+        AppTrackingProtectionSection(
+            appTrackerAudits = appTrackerAudits,
+            vpnConnected = vpnConnected,
+            onEnableShield = onEnableShield,
+            onOpenPrivacySettings = { openSystemSettings(context, Settings.ACTION_PRIVACY_SETTINGS) },
         )
 
         // Actionable Issues & Verified Hardening Checks
@@ -598,6 +608,262 @@ private fun DeviceCheckCard(
                             style = MaterialTheme.typography.labelLarge,
                             color = accent,
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppTrackingProtectionSection(
+    appTrackerAudits: List<AppTrackerAudit>,
+    vpnConnected: Boolean,
+    onEnableShield: () -> Unit,
+    onOpenPrivacySettings: () -> Unit,
+) {
+    var showGuide by remember { mutableStateOf(appTrackerAudits.isEmpty()) }
+
+    VeilCard(
+        borderColor = if (appTrackerAudits.isNotEmpty()) AmberWarning.copy(alpha = 0.42f) else CyanAccent.copy(alpha = 0.3f),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = VeilIcons.TrackChanges,
+                    contentDescription = null,
+                    tint = if (appTrackerAudits.isNotEmpty()) AmberWarning else CyanAccent,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = "Apps Tracking You",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                )
+            }
+            StatusPill(
+                label = if (appTrackerAudits.isNotEmpty()) "${appTrackerAudits.size} CAUGHT" else if (vpnConnected) "MONITORING" else "SHIELD OFF",
+                accentColor = if (appTrackerAudits.isNotEmpty()) AmberWarning else if (vpnConnected) EmeraldPrimary else TextMuted,
+            )
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = if (appTrackerAudits.isNotEmpty()) {
+                "Detected live in RAM via Android UID & tracker-SDK inspection. All listed beacons were blocked before leaving your phone."
+            } else if (vpnConnected) {
+                "VeilShield is monitoring live connections in RAM. Apps caught contacting ad, telemetry, or tracking beacons will appear here automatically."
+            } else {
+                "Turn on VeilShield VPN to detect and block apps sending hidden analytics, ad SDK, and OEM telemetry beacons in real time."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+        )
+
+        if (!vpnConnected) {
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = onEnableShield,
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = EmeraldPrimary,
+                    contentColor = MaterialTheme.colorScheme.background,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("tracker_audit_enable_shield"),
+            ) {
+                Icon(VeilIcons.Shield, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Start Live Tracker Detection", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+
+        if (appTrackerAudits.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                appTrackerAudits.forEachIndexed { index, audit ->
+                    AppTrackerItemCard(
+                        audit = audit,
+                        initiallyExpanded = index == 0,
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Spacer(Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showGuide = !showGuide }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "HOW TO PROTECT AGAINST APP TRACKING",
+                style = MonoSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = EmeraldPrimary,
+            )
+            Icon(
+                imageVector = if (showGuide) VeilIcons.ExpandLess else VeilIcons.ExpandMore,
+                contentDescription = if (showGuide) "Hide protection guide" else "Show protection guide",
+                tint = EmeraldPrimary,
+            )
+        }
+
+        AnimatedVisibility(visible = showGuide) {
+            Column(
+                modifier = Modifier.padding(top = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val guideSteps = listOf(
+                    "Delete Android Advertising ID: Settings → Privacy → Ads → Delete advertising ID.",
+                    "Keep VeilShield Strict AdBlocker + Kill Switch ON to sinkhole hidden Meta, TikTok, game SDK, and OEM beacons.",
+                    "Audit App Permissions: Set Location to 'Only while using' and revoke Background Location, Camera, Mic, and Nearby Devices from apps that don't need them.",
+                    "Turn OFF 'Usage & diagnostics' and 'Personalize using app data' in Android Privacy settings.",
+                    "Restrict Background Data on heavy social & free game apps so they cannot send telemetry while closed.",
+                )
+                guideSteps.forEachIndexed { idx, step ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Text(
+                            text = "${idx + 1}.",
+                            style = MonoSmall.copy(fontWeight = FontWeight.Bold),
+                            color = EmeraldPrimary,
+                        )
+                        Text(
+                            text = step,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                OutlinedButton(
+                    onClick = onOpenPrivacySettings,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("tracker_open_privacy_settings"),
+                ) {
+                    Icon(VeilIcons.OpenInNew, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Open Android Privacy Settings", color = CyanAccent, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppTrackerItemCard(
+    audit: AppTrackerAudit,
+    initiallyExpanded: Boolean,
+) {
+    var expanded by remember(audit.appName) { mutableStateOf(initiallyExpanded) }
+    val accent = when (audit.riskLevel) {
+        "HIGH" -> CoralAlert
+        "MODERATE" -> AmberWarning
+        else -> CyanAccent
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { expanded = !expanded },
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = audit.appName,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        StatusPill(label = audit.riskLevel, accentColor = accent, leadingDot = false)
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "${audit.totalHits} blocked (${audit.trackerHits} trackers · ${audit.telemetryHits} telemetry · ${audit.adHits} ads)",
+                        style = MonoSmall,
+                        color = TextMuted,
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) VeilIcons.ExpandLess else VeilIcons.ExpandMore,
+                    contentDescription = if (expanded) "Collapse app tracker details" else "Expand app tracker details",
+                    tint = TextMuted,
+                )
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(modifier = Modifier.padding(top = 8.dp)) {
+                    if (audit.sampleDomains.isNotEmpty()) {
+                        Text(text = "BLOCKED TRACKER DOMAINS", style = MonoSmall, color = accent)
+                        Spacer(Modifier.height(4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            audit.sampleDomains.forEach { domain ->
+                                StatusPill(label = domain, accentColor = accent, leadingDot = false)
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Text(text = "HOW TO PROTECT YOURSELF", style = MonoSmall, color = EmeraldPrimary)
+                    Spacer(Modifier.height(4.dp))
+                    audit.protectionSteps.forEachIndexed { idx, step ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.Top,
+                            modifier = Modifier.padding(bottom = 3.dp),
+                        ) {
+                            Text(
+                                text = "${idx + 1}.",
+                                style = MonoSmall.copy(fontWeight = FontWeight.Bold),
+                                color = EmeraldPrimary,
+                            )
+                            Text(
+                                text = step,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
             }

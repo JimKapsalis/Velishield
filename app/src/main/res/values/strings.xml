@@ -4,6 +4,8 @@
     <string name="vpn_notification_channel_desc">Shows live status for the encrypted DNS VPN tunnel and in-memory threat counter.</string>
     <string name="vpn_notification_title_active">VeilShield Active — Encrypted DNS</string>
     <string name="vpn_notification_text_format">%1$s · %2$d blocked (RAM only)</string>
+    <string name="vpn_notification_title_standby">VeilShield Standby — Screen Locked</string>
+    <string name="vpn_notification_text_standby">VPN closed while locked · Auto-opens when you unlock</string>
     <string name="vpn_notification_disconnect">Disconnect</string>
     <string name="cd_brand_logo">VeilShield emblem</string>
     <string name="cd_panic_wipe">Purge RAM counters and reset session</string>

@@ -1,6 +1,7 @@
 package com.example.vpn
 
 import com.example.data.AppBlockStat
+import com.example.data.AppTrackerAudit
 import com.example.data.BlockCategory
 import com.example.data.TrafficSample
 import com.example.data.VpnRuntimeSnapshot
@@ -53,7 +54,25 @@ object VpnStateHolder {
     private val pendingQueries = AtomicInteger(0)
     private val pendingBlocked = AtomicInteger(0)
 
-    private val blockedByAppCounters = ConcurrentHashMap<String, AtomicLong>()
+    private class AppTrackerBucket {
+        val total = AtomicLong(0L)
+        val trackers = AtomicLong(0L)
+        val telemetry = AtomicLong(0L)
+        val ads = AtomicLong(0L)
+        val sampleDomains = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+
+        fun addDomain(domain: String) {
+            val clean = domain.trim().lowercase()
+            if (clean.isBlank()) return
+            synchronized(sampleDomains) {
+                if (sampleDomains.size < 3) {
+                    sampleDomains.add(clean)
+                }
+            }
+        }
+    }
+
+    private val blockedByAppCounters = ConcurrentHashMap<String, AppTrackerBucket>()
     private val liveTlsVersion = AtomicReference("")
     private val liveCipherSuite = AtomicReference("")
     private val liveCertFingerprint = AtomicReference("")
@@ -65,6 +84,7 @@ object VpnStateHolder {
                 activeResolverName = resolverName,
                 activeDohUrl = dohUrl,
                 lastError = null,
+                screenPaused = false,
             )
         }
     }
@@ -77,6 +97,25 @@ object VpnStateHolder {
                 activeResolverName = resolverName,
                 activeDohUrl = dohUrl,
                 lastError = null,
+                screenPaused = false,
+            )
+        }
+    }
+
+    fun setScreenStandby(resolverName: String, dohUrl: String) {
+        pendingQueries.set(0)
+        pendingBlocked.set(0)
+        cacheSize.set(0)
+        dirty.set(false)
+        _state.update {
+            it.copy(
+                status = VpnStatus.DISCONNECTED,
+                connectedSinceMillis = 0L,
+                activeResolverName = resolverName,
+                activeDohUrl = dohUrl,
+                cacheSize = 0,
+                lastError = null,
+                screenPaused = true,
             )
         }
     }
@@ -92,6 +131,7 @@ object VpnStateHolder {
                 connectedSinceMillis = 0L,
                 cacheSize = 0,
                 lastError = null,
+                screenPaused = false,
             )
         }
     }
@@ -103,11 +143,16 @@ object VpnStateHolder {
                 status = VpnStatus.ERROR,
                 connectedSinceMillis = 0L,
                 lastError = message,
+                screenPaused = false,
             )
         }
     }
 
-    fun recordBlocked(category: BlockCategory, appSource: String = "System & Web") {
+    fun recordBlocked(
+        category: BlockCategory,
+        appSource: String = "System & Web",
+        blockedDomain: String = "",
+    ) {
         totalQueries.incrementAndGet()
         pendingQueries.incrementAndGet()
         pendingBlocked.incrementAndGet()
@@ -119,13 +164,20 @@ object VpnStateHolder {
             BlockCategory.CUSTOM_BLOCK -> blockedCustom.incrementAndGet()
         }
         val cleanSource = appSource.trim().ifBlank { "System & Web" }
-        val existing = blockedByAppCounters[cleanSource]
-        if (existing != null) {
-            existing.incrementAndGet()
-        } else if (blockedByAppCounters.size < MAX_TRACKED_APPS) {
-            blockedByAppCounters.computeIfAbsent(cleanSource) { AtomicLong(0L) }.incrementAndGet()
+        val key = if (blockedByAppCounters.containsKey(cleanSource) || blockedByAppCounters.size < MAX_TRACKED_APPS) {
+            cleanSource
         } else {
-            blockedByAppCounters.computeIfAbsent("Other Apps") { AtomicLong(0L) }.incrementAndGet()
+            "Other Apps"
+        }
+        val bucket = blockedByAppCounters.computeIfAbsent(key) { AppTrackerBucket() }
+        bucket.total.incrementAndGet()
+        when (category) {
+            BlockCategory.TRACKERS -> bucket.trackers.incrementAndGet()
+            BlockCategory.TELEMETRY -> bucket.telemetry.incrementAndGet()
+            BlockCategory.ADS, BlockCategory.MALWARE, BlockCategory.CUSTOM_BLOCK -> bucket.ads.incrementAndGet()
+        }
+        if (blockedDomain.isNotBlank()) {
+            bucket.addDomain(blockedDomain)
         }
 
         dirty.set(true)
@@ -175,11 +227,37 @@ object VpnStateHolder {
         if (!dirty.getAndSet(false)) return false
         val q = pendingQueries.getAndSet(0)
         val b = pendingBlocked.getAndSet(0)
-        val topApps = blockedByAppCounters.entries
-            .map { (name, counter) -> AppBlockStat(appName = name, blockedCount = counter.get()) }
-            .filter { it.blockedCount > 0L }
-            .sortedByDescending { it.blockedCount }
+        val sortedEntries = blockedByAppCounters.entries
+            .filter { it.value.total.get() > 0L }
+            .sortedByDescending { it.value.total.get() }
             .take(8)
+
+        val topApps = sortedEntries.map { (name, bucket) ->
+            AppBlockStat(appName = name, blockedCount = bucket.total.get())
+        }
+
+        val trackerAudits = sortedEntries.map { (name, bucket) ->
+            val total = bucket.total.get()
+            val trackers = bucket.trackers.get()
+            val telemetry = bucket.telemetry.get()
+            val ads = bucket.ads.get()
+            val domains = synchronized(bucket.sampleDomains) { bucket.sampleDomains.toList() }
+            val risk = when {
+                trackers + telemetry >= 8L || total >= 15L -> "HIGH"
+                trackers + telemetry >= 2L || total >= 4L -> "MODERATE"
+                else -> "LOW"
+            }
+            AppTrackerAudit(
+                appName = name,
+                trackerHits = trackers,
+                telemetryHits = telemetry,
+                adHits = ads,
+                totalHits = total,
+                riskLevel = risk,
+                sampleDomains = domains,
+                protectionSteps = buildProtectionSteps(name, trackers, telemetry),
+            )
+        }
 
         _state.update { current ->
             val updatedHistory = if (appendSparkline && (q > 0 || b > 0)) {
@@ -200,12 +278,44 @@ object VpnStateHolder {
                 fallbackUdpQueries = fallbackUdp.get(),
                 history = updatedHistory,
                 blockedByApp = topApps,
+                appTrackerAudits = trackerAudits,
                 liveTlsVersion = liveTlsVersion.get(),
                 liveCipherSuite = liveCipherSuite.get(),
                 liveCertFingerprint = liveCertFingerprint.get(),
             )
         }
         return true
+    }
+
+    private fun buildProtectionSteps(appName: String, trackerHits: Long, telemetryHits: Long): List<String> {
+        val lower = appName.lowercase()
+        return when {
+            lower.contains("meta") || lower.contains("facebook") || lower.contains("instagram") -> listOf(
+                "Keep VeilShield active — it is actively sinkholing Meta pixel & Graph tracking beacons.",
+                "In Meta Accounts Center → Your information → Off-Meta activity → Disconnect future activity.",
+                "In Android App Info for this app, set Location to 'Don't allow' and turn OFF Background Data.",
+            )
+            lower.contains("tiktok") || lower.contains("snap") -> listOf(
+                "VeilShield is blocking telemetry & attribution beacons in real time.",
+                "Open Android App Info → Permissions → revoke Contacts, Precise Location, and Nearby Devices.",
+                "Inside app Settings → Privacy → turn OFF Personalized Ads and Sync Contacts.",
+            )
+            lower.contains("oem") || lower.contains("samsung") || lower.contains("xiaomi") || lower.contains("telemetry") -> listOf(
+                "VeilShield is blocking background OEM telemetry endpoints.",
+                "Open Android Settings → Privacy → Usage & diagnostics → switch OFF.",
+                "Disable 'Send diagnostic data' and 'Customization Service' in your phone brand's settings.",
+            )
+            lower.contains("game") || lower.contains("sdk") -> listOf(
+                "VeilShield Strict Mode is blocking mobile ad mediation & rewarded-video SDK trackers.",
+                "Delete your Android Advertising ID in Settings → Privacy → Ads → Delete advertising ID.",
+                "Restrict Background Data on free games so ad SDKs cannot phone home while closed.",
+            )
+            else -> buildList {
+                add("VeilShield is already blocking ${if (trackerHits + telemetryHits > 0) "tracker & telemetry" else "ad"} domains from $appName.")
+                add("Open Android Settings → Apps → $appName → Permissions and revoke Location, Camera, or Mic if not needed.")
+                add("Turn OFF Background Data or set Battery to 'Restricted' if this app tracks while idle.")
+            }
+        }
     }
 
     fun totalBlockedFast(): Long =
@@ -243,6 +353,7 @@ object VpnStateHolder {
                 fallbackUdpQueries = 0L,
                 history = emptyList(),
                 blockedByApp = emptyList(),
+                appTrackerAudits = emptyList(),
                 liveTlsVersion = "",
                 liveCipherSuite = "",
                 liveCertFingerprint = "",
