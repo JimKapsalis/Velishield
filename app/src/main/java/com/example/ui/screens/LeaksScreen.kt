@@ -23,20 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Email
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -78,6 +64,7 @@ import com.example.ui.components.RiskScoreGauge
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.components.VeilCard
+import com.example.ui.components.VeilIcons
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.CyanAccent
@@ -172,7 +159,7 @@ fun LeaksScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Email,
+                            imageVector = VeilIcons.Email,
                             contentDescription = null,
                             tint = CyanAccent,
                             modifier = Modifier.size(19.dp),
@@ -230,7 +217,7 @@ fun LeaksScreen(
                                 contentColor = MaterialTheme.colorScheme.background,
                             ),
                         ) {
-                            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(VeilIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Scan Email", style = MaterialTheme.typography.labelLarge)
                         }
@@ -243,7 +230,7 @@ fun LeaksScreen(
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.BookmarkAdd,
+                                imageVector = VeilIcons.BookmarkAdd,
                                 contentDescription = null,
                                 tint = EmeraldPrimary,
                                 modifier = Modifier.size(18.dp),
@@ -272,7 +259,7 @@ fun LeaksScreen(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Shield,
+                                        imageVector = VeilIcons.Shield,
                                         contentDescription = null,
                                         tint = CyanAccent,
                                         modifier = Modifier.size(22.dp),
@@ -334,7 +321,7 @@ fun LeaksScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Icon(Icons.Rounded.Warning, contentDescription = null, tint = CoralAlert)
+                                Icon(VeilIcons.Warning, contentDescription = null, tint = CoralAlert)
                                 Text(
                                     text = emailScanState.message,
                                     style = MaterialTheme.typography.bodyMedium,
@@ -436,7 +423,7 @@ fun LeaksScreen(
                                 }
                                 IconButton(onClick = { onRemoveWatchedEmail(email) }) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Close,
+                                        imageVector = VeilIcons.Close,
                                         contentDescription = "Remove tracked email",
                                         tint = TextMuted,
                                         modifier = Modifier.size(18.dp),
@@ -463,7 +450,7 @@ fun LeaksScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Key,
+                            imageVector = VeilIcons.Key,
                             contentDescription = null,
                             tint = EmeraldPrimary,
                             modifier = Modifier.size(19.dp),
@@ -490,7 +477,7 @@ fun LeaksScreen(
                         trailingIcon = {
                             IconButton(onClick = { showPassword = !showPassword }) {
                                 Icon(
-                                    imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    imageVector = if (showPassword) VeilIcons.VisibilityOff else VeilIcons.Visibility,
                                     contentDescription = "Toggle password visibility",
                                     tint = TextSecondary,
                                     modifier = Modifier.size(20.dp),
@@ -523,7 +510,7 @@ fun LeaksScreen(
                                 .testTag("check_password_button"),
                             shape = RoundedCornerShape(12.dp),
                         ) {
-                            Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(VeilIcons.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Verify Hash", style = MaterialTheme.typography.labelLarge)
                         }
@@ -586,7 +573,7 @@ fun LeaksScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Icon(
-                                    imageVector = if (compromised) Icons.Rounded.Warning else Icons.Rounded.CheckCircle,
+                                    imageVector = if (compromised) VeilIcons.Warning else VeilIcons.CheckCircle,
                                     contentDescription = null,
                                     tint = accent,
                                     modifier = Modifier.size(26.dp),
@@ -760,7 +747,7 @@ private fun BreachDetailCard(breach: BreachDetail) {
             Spacer(Modifier.width(8.dp))
             StatusPill(label = breach.passwordRisk.take(12), accentColor = riskColor, leadingDot = false)
             Icon(
-                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                imageVector = if (expanded) VeilIcons.ExpandLess else VeilIcons.ExpandMore,
                 contentDescription = null,
                 tint = TextMuted,
                 modifier = Modifier.padding(start = 4.dp),

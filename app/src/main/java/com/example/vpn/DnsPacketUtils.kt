@@ -166,7 +166,7 @@ object DnsPacketUtils {
         return when (parsed.queryType) {
             1 -> buildZeroAddressAnswer(parsed.dnsPayload, qEnd, type = 1, rdataLen = 4)
             28 -> buildZeroAddressAnswer(parsed.dnsPayload, qEnd, type = 28, rdataLen = 16)
-            else -> buildNxDomainResponse(parsed.dnsPayload)
+            else -> buildNxDomainResponse(parsed.dnsPayload, qEnd)
         }
     }
 
@@ -198,28 +198,143 @@ object DnsPacketUtils {
         return out
     }
 
-    fun buildNxDomainResponse(queryDns: ByteArray): ByteArray {
-        val response = queryDns.copyOf()
-        if (response.size < 12) return response
+    fun buildNxDomainResponse(queryDns: ByteArray, questionEnd: Int = queryDns.size): ByteArray {
+        if (queryDns.size < 12) return queryDns.copyOf()
+        val end = questionEnd.coerceIn(12, queryDns.size)
+        val response = queryDns.copyOfRange(0, end)
         val rd = queryDns[2].toInt() and 0x01
         response[2] = (0x80 or rd).toByte()
         response[3] = 0x83.toByte() // RA=1, RCODE=3 (NXDOMAIN)
+        response[4] = 0; response[5] = 1
         response[6] = 0; response[7] = 0
         response[8] = 0; response[9] = 0
         response[10] = 0; response[11] = 0
         return response
     }
 
-    fun buildServFailResponse(queryDns: ByteArray): ByteArray {
-        val response = queryDns.copyOf()
-        if (response.size < 12) return response
+    fun buildServFailResponse(queryDns: ByteArray, questionEnd: Int = queryDns.size): ByteArray {
+        if (queryDns.size < 12) return queryDns.copyOf()
+        val end = questionEnd.coerceIn(12, queryDns.size)
+        val response = queryDns.copyOfRange(0, end)
         val rd = queryDns[2].toInt() and 0x01
         response[2] = (0x80 or rd).toByte()
         response[3] = 0x82.toByte() // RA=1, RCODE=2 (SERVFAIL)
+        response[4] = 0; response[5] = 1
         response[6] = 0; response[7] = 0
         response[8] = 0; response[9] = 0
         response[10] = 0; response[11] = 0
         return response
+    }
+
+    /**
+     * Extracts CNAME (Type 5) target hostnames from an upstream DNS answer packet
+     * to detect and block first-party CNAME ad/tracker cloaking.
+     */
+    fun extractCnameTargets(dns: ByteArray): List<String> {
+        if (dns.size < 12) return emptyList()
+        val qdCount = readUInt16(dns, 4)
+        val anCount = readUInt16(dns, 6)
+        if (anCount == 0 || anCount > 32) return emptyList()
+
+        var offset = 12
+        repeat(qdCount) {
+            offset = skipDnsName(dns, offset)
+            if (offset < 0 || offset + 4 > dns.size) return emptyList()
+            offset += 4
+        }
+
+        val cnames = mutableListOf<String>()
+        repeat(anCount) {
+            offset = skipDnsName(dns, offset)
+            if (offset < 0 || offset + 10 > dns.size) return cnames
+            val type = readUInt16(dns, offset)
+            val rdLength = readUInt16(dns, offset + 8)
+            val rdataOffset = offset + 10
+            if (rdataOffset + rdLength > dns.size) return cnames
+            if (type == 5 && rdLength > 0) {
+                readDnsName(dns, rdataOffset)?.let { target ->
+                    if (target.isNotEmpty()) cnames.add(target)
+                }
+            }
+            offset = rdataOffset + rdLength
+        }
+        return cnames
+    }
+
+    /**
+     * Returns true when an upstream filtering resolver (e.g. AdGuard DNS) returned
+     * a sinkholed zero address (0.0.0.0 or ::) for an A/AAAA answer.
+     */
+    fun isZeroSinkholeAnswer(dns: ByteArray): Boolean {
+        if (dns.size < 12) return false
+        val qdCount = readUInt16(dns, 4)
+        val anCount = readUInt16(dns, 6)
+        if (anCount == 0 || anCount > 16) return false
+
+        var offset = 12
+        repeat(qdCount) {
+            offset = skipDnsName(dns, offset)
+            if (offset < 0 || offset + 4 > dns.size) return false
+            offset += 4
+        }
+
+        repeat(anCount) {
+            offset = skipDnsName(dns, offset)
+            if (offset < 0 || offset + 10 > dns.size) return false
+            val type = readUInt16(dns, offset)
+            val rdLength = readUInt16(dns, offset + 8)
+            val rdataOffset = offset + 10
+            if (rdataOffset + rdLength > dns.size) return false
+            if ((type == 1 && rdLength == 4) || (type == 28 && rdLength == 16)) {
+                var allZero = true
+                for (i in 0 until rdLength) {
+                    if (dns[rdataOffset + i].toInt() != 0) {
+                        allZero = false
+                        break
+                    }
+                }
+                if (allZero) return true
+            }
+            offset = rdataOffset + rdLength
+        }
+        return false
+    }
+
+    private fun skipDnsName(dns: ByteArray, start: Int): Int {
+        var offset = start
+        var guard = 0
+        while (offset < dns.size && guard < 128) {
+            guard++
+            val len = dns[offset].toInt() and 0xFF
+            if (len == 0) return offset + 1
+            if ((len and 0xC0) == 0xC0) {
+                return if (offset + 1 < dns.size) offset + 2 else -1
+            }
+            offset += 1 + len
+        }
+        return -1
+    }
+
+    private fun readDnsName(dns: ByteArray, start: Int): String? {
+        val labels = mutableListOf<String>()
+        var offset = start
+        var guard = 0
+        while (offset < dns.size && guard < 128) {
+            guard++
+            val len = dns[offset].toInt() and 0xFF
+            if (len == 0) break
+            if ((len and 0xC0) == 0xC0) {
+                if (offset + 1 >= dns.size) return null
+                val ptr = ((len and 0x3F) shl 8) or (dns[offset + 1].toInt() and 0xFF)
+                if (ptr >= dns.size) return null
+                offset = ptr
+                continue
+            }
+            if (offset + 1 + len > dns.size) return null
+            labels.add(String(dns, offset + 1, len, Charsets.US_ASCII))
+            offset += 1 + len
+        }
+        return if (labels.isNotEmpty()) labels.joinToString(".").lowercase() else null
     }
 
     fun buildResponsePacket(original: ParsedDnsPacket, dnsResponse: ByteArray): ByteArray {

@@ -7,13 +7,17 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.Process
+import android.system.OsConstants
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.BlockCategory
 import com.example.data.BuiltInResolvers
 import com.example.data.PreferencesRepository
 import com.example.data.UserPreferences
@@ -41,6 +45,7 @@ import java.io.FileOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.Collections
 import java.util.LinkedHashMap
@@ -48,12 +53,14 @@ import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 
 /**
- * Battery- and RAM-optimized real Android VpnService supporting BOTH IPv4 and IPv6 DNS.
+ * Ultra-battery-efficient, zero-log Android VpnService supporting IPv4 and IPv6 DNS.
  * - Intercepts UDP port-53 DNS over IPv4 (10.111.222.2) and IPv6 (fd00:1::2).
- * - Immediately sinkholes ad/tracker/telemetry/malware domains with 0.0.0.0 / :: / NXDOMAIN.
- * - Forwards allowed queries via RFC 8484 HTTP/2+HTTP/1.1 DoH with automatic encrypted fallback
- *   to Cloudflare (1.1.1.1) and Google (8.8.8.8) so internet never breaks if a chosen server fails.
- * - Uses volatile 64-entry RAM micro-LRU DNS cache & bounded OkHttp pool (max 2 idle sockets).
+ * - Zero-wakeup event-driven UI coalescer: 0 background CPU wakeups while network is idle.
+ * - Immediately sinkholes ad, YouTube ad, tracker, telemetry, and malware domains locally
+ *   with 0.0.0.0 / :: / NXDOMAIN and attributes blocked queries to the real originating app
+ *   (Android Q+ UID owner lookup with automatic domain-ecosystem fallback) strictly in RAM.
+ * - Forwards allowed queries via RFC 8484 HTTP/2+HTTP/1.1 DoH with encrypted auto-fallback.
+ * - Uses volatile 128-entry RAM micro-LRU DNS cache to minimize cellular/Wi-Fi radio wakeups.
  */
 class VeilVpnService : VpnService() {
 
@@ -77,6 +84,18 @@ class VeilVpnService : VpnService() {
         object : LinkedHashMap<String, CachedDnsAnswer>(MAX_CACHE_ENTRIES + 1, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedDnsAnswer>?): Boolean {
                 return size > MAX_CACHE_ENTRIES
+            }
+        }
+    )
+
+    /**
+     * Tiny bounded RAM-only UID -> App Label cache (max 32 entries) so per-app
+     * attribution requires zero repeated PackageManager IPC calls and zero disk storage.
+     */
+    private val uidLabelCache = Collections.synchronizedMap(
+        object : LinkedHashMap<Int, String>(33, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, String>?): Boolean {
+                return size > 32
             }
         }
     )
@@ -121,7 +140,7 @@ class VeilVpnService : VpnService() {
 
         val dispatcher = Dispatcher().apply {
             maxRequests = MAX_CONCURRENT_DOH
-            maxRequestsPerHost = 4
+            maxRequestsPerHost = 3
         }
 
         return OkHttpClient.Builder()
@@ -129,7 +148,7 @@ class VeilVpnService : VpnService() {
             .dns(bootstrapDns)
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .dispatcher(dispatcher)
-            .connectionPool(ConnectionPool(1, 10, TimeUnit.SECONDS))
+            .connectionPool(ConnectionPool(1, 12, TimeUnit.SECONDS))
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(4, TimeUnit.SECONDS)
             .writeTimeout(4, TimeUnit.SECONDS)
@@ -176,8 +195,18 @@ class VeilVpnService : VpnService() {
         val repo = PreferencesRepository(applicationContext)
         prefsJob = serviceScope.launch {
             repo.preferencesFlow.collect { prefs ->
+                val filterChanged = prefs.blockAds != activePrefs.blockAds ||
+                    prefs.blockTrackers != activePrefs.blockTrackers ||
+                    prefs.blockTelemetry != activePrefs.blockTelemetry ||
+                    prefs.blockMalware != activePrefs.blockMalware ||
+                    prefs.customBlocklist != activePrefs.customBlocklist ||
+                    prefs.customAllowlist != activePrefs.customAllowlist
                 activePrefs = prefs
                 AdBlockEngine.updateFromPreferences(prefs)
+                if (filterChanged) {
+                    dnsCache.clear()
+                    VpnStateHolder.updateCacheSize(0)
+                }
             }
         }
     }
@@ -207,7 +236,6 @@ class VeilVpnService : VpnService() {
                 .addRoute(TUN_DNS_IPV4, 32)
                 .setBlocking(true)
 
-            // Route IPv6 DNS through TUN as well (essential for 5G IPv6-first carriers!)
             if (prefs.ipv6LeakGuard) {
                 try {
                     builder
@@ -215,10 +243,10 @@ class VeilVpnService : VpnService() {
                         .addDnsServer(TUN_DNS_IPV6)
                         .addRoute(TUN_DNS_IPV6, 128)
                 } catch (_: Exception) {
-                    // Gracefully skip if device kernel disables IPv6 TUN
                 }
             }
 
+            runCatching { builder.addDisallowedApplication(packageName) }
             prefs.excludedPackages.forEach { pkg ->
                 runCatching { builder.addDisallowedApplication(pkg) }
             }
@@ -244,20 +272,26 @@ class VeilVpnService : VpnService() {
         vpnInterface = pfd
         val dohClient = buildProtectedDohClient()
         activeDohClient = dohClient
+        val connectivityManager = getSystemService(ConnectivityManager::class.java)
 
         VpnStateHolder.setConnected(resolverName, dohUrl)
         promoteToForeground(resolverName, VpnStateHolder.totalBlockedFast())
 
+        // Zero-wakeup event-driven coalescer: completely suspended when idle!
         tickerJob = serviceScope.launch {
             var lastNotifiedBlocked = VpnStateHolder.totalBlockedFast()
             while (isActive) {
-                val intervalMs = when {
-                    VpnStateHolder.isUiVisible.get() && activePrefs.ecoBatteryMode -> 3_000L
-                    VpnStateHolder.isUiVisible.get() -> 1_500L
-                    activePrefs.ecoBatteryMode -> 45_000L
-                    else -> 20_000L
+                // Suspend indefinitely until a real DNS packet triggers trafficSignal
+                VpnStateHolder.trafficSignal.receive()
+
+                val coalesceMs = when {
+                    VpnStateHolder.isUiVisible.get() && activePrefs.ecoBatteryMode -> 2_200L
+                    VpnStateHolder.isUiVisible.get() -> 1_400L
+                    activePrefs.ecoBatteryMode -> 60_000L
+                    else -> 25_000L
                 }
-                delay(intervalMs)
+                delay(coalesceMs)
+
                 val changed = VpnStateHolder.flushIfDirty(appendSparkline = VpnStateHolder.isUiVisible.get())
                 if (changed) {
                     val blockedNow = VpnStateHolder.totalBlockedFast()
@@ -290,7 +324,9 @@ class VeilVpnService : VpnService() {
                             output.write(responsePacket)
                             output.flush()
                         }
-                        VpnStateHolder.recordBlocked(evaluation.category)
+                        val appSource = resolvePacketAppLabel(connectivityManager, parsed)
+                            ?: evaluation.sourceLabel
+                        VpnStateHolder.recordBlocked(evaluation.category, appSource)
                         continue
                     }
 
@@ -322,8 +358,39 @@ class VeilVpnService : VpnService() {
                                 queryPayload = parsed.dnsPayload,
                                 strictDohOnly = activePrefs.strictDohOnly,
                             )
-                            val finalPayload = dnsReply ?: DnsPacketUtils.buildServFailResponse(parsed.dnsPayload)
-                            if (dnsReply != null) {
+
+                            // Layer 2A: CNAME-cloaking inspection defeats first-party disguised ad/tracker subdomains
+                            val cnameBlocked = if (dnsReply != null) {
+                                val cnames = DnsPacketUtils.extractCnameTargets(dnsReply)
+                                AdBlockEngine.evaluateCnameTargets(parsed.queryDomain, cnames)
+                            } else {
+                                null
+                            }
+
+                            if (cnameBlocked != null && cnameBlocked.category != null) {
+                                val sinkholePayload = DnsPacketUtils.buildSinkholeResponse(parsed)
+                                val responsePacket = DnsPacketUtils.buildResponsePacket(parsed, sinkholePayload)
+                                try {
+                                    synchronized(output) {
+                                        output.write(responsePacket)
+                                        output.flush()
+                                    }
+                                    val appSource = resolvePacketAppLabel(connectivityManager, parsed)
+                                        ?: cnameBlocked.sourceLabel
+                                    VpnStateHolder.recordBlocked(cnameBlocked.category, appSource)
+                                } catch (_: Exception) {
+                                }
+                                return@withPermit
+                            }
+
+                            // Layer 2B: Track upstream filtering resolver (e.g. AdGuard DNS) zero-IP sinkhole blocks
+                            val upstreamBlocked = dnsReply != null &&
+                                activePrefs.selectedResolverId == "adguard" &&
+                                DnsPacketUtils.isZeroSinkholeAnswer(dnsReply)
+
+                            val finalPayload = dnsReply
+                                ?: DnsPacketUtils.buildServFailResponse(parsed.dnsPayload, parsed.questionEndOffset)
+                            if (dnsReply != null && !upstreamBlocked) {
                                 val ttlMs = if (activePrefs.ecoBatteryMode) CACHE_TTL_ECO_MS else CACHE_TTL_MS
                                 dnsCache[cacheKey] = CachedDnsAnswer(dnsReply.copyOf(), System.currentTimeMillis() + ttlMs)
                                 VpnStateHolder.updateCacheSize(dnsCache.size)
@@ -334,7 +401,11 @@ class VeilVpnService : VpnService() {
                                     output.write(responsePacket)
                                     output.flush()
                                 }
-                                if (dnsReply != null) {
+                                if (upstreamBlocked) {
+                                    val appSource = resolvePacketAppLabel(connectivityManager, parsed)
+                                        ?: AdBlockEngine.classifySourceEcosystem(parsed.queryDomain, BlockCategory.ADS)
+                                    VpnStateHolder.recordBlocked(BlockCategory.ADS, appSource)
+                                } else if (dnsReply != null) {
                                     VpnStateHolder.recordEncryptedAllowed(usedFallback)
                                 }
                             } catch (_: Exception) {
@@ -350,6 +421,39 @@ class VeilVpnService : VpnService() {
         }
     }
 
+    /**
+     * Resolves the human-readable Android app name owning a blocked DNS packet on Android Q+ (API 29+),
+     * using ConnectivityManager.getConnectionOwnerUid without requiring QUERY_ALL_PACKAGES.
+     * Returns null if system-owned or unavailable so AdBlockEngine's real ecosystem classifier is used.
+     */
+    private fun resolvePacketAppLabel(
+        cm: ConnectivityManager?,
+        parsed: DnsPacketUtils.ParsedDnsPacket,
+    ): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || cm == null) return null
+        return try {
+            val local = InetSocketAddress(InetAddress.getByAddress(parsed.srcIp), parsed.srcPort)
+            val remote = InetSocketAddress(InetAddress.getByAddress(parsed.dstIp), parsed.dstPort)
+            val uid = cm.getConnectionOwnerUid(OsConstants.IPPROTO_UDP, local, remote)
+            if (uid == Process.INVALID_UID || uid < 10000) return null
+
+            uidLabelCache[uid]?.let { return it }
+
+            val packages = packageManager.getPackagesForUid(uid) ?: return null
+            val pkg = packages.firstOrNull() ?: return null
+            val appLabel = runCatching {
+                val appInfo = packageManager.getApplicationInfo(pkg, 0)
+                packageManager.getApplicationLabel(appInfo).toString()
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+
+            uidLabelCache[uid] = appLabel
+            appLabel
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun forwardDnsQueryWithFallback(
         client: OkHttpClient,
         primaryDohUrl: String,
@@ -357,7 +461,6 @@ class VeilVpnService : VpnService() {
         queryPayload: ByteArray,
         strictDohOnly: Boolean,
     ): Pair<ByteArray?, Boolean> {
-        // 1. Try user-selected DoH resolver + verified encrypted DoH fallbacks so internet never drops
         val dohCandidates = buildList {
             add(primaryDohUrl)
             if (primaryDohUrl != "https://1.1.1.1/dns-query" && primaryDohUrl != "https://cloudflare-dns.com/dns-query") {
@@ -377,7 +480,6 @@ class VeilVpnService : VpnService() {
             return null to false
         }
 
-        // 2. Plaintext UDP fallback (only if Strict DoH is turned off)
         val udpIps = listOfNotNull(primaryBootstrapIp.takeIf { it.isNotBlank() }, "1.1.1.1", "8.8.8.8").distinct()
         for (ip in udpIps) {
             val reply = executeProtectedUdpDns(ip, queryPayload)
@@ -397,6 +499,22 @@ class VeilVpnService : VpnService() {
 
             client.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
+                    response.handshake?.let { hs ->
+                        val certFp = runCatching {
+                            val certBytes = hs.peerCertificates.firstOrNull()?.encoded
+                            if (certBytes != null) {
+                                java.security.MessageDigest.getInstance("SHA-256")
+                                    .digest(certBytes)
+                                    .take(8)
+                                    .joinToString(":") { "%02X".format(it) }
+                            } else ""
+                        }.getOrDefault("")
+                        VpnStateHolder.recordTlsHandshake(
+                            tlsVersion = hs.tlsVersion.javaName,
+                            cipherSuite = hs.cipherSuite.javaName,
+                            certFingerprint = certFp,
+                        )
+                    }
                     val bytes = response.body?.bytes()
                     if (bytes != null && bytes.size >= 12) bytes else null
                 } else {
@@ -438,6 +556,7 @@ class VeilVpnService : VpnService() {
         }
         activeDohClient = null
         dnsCache.clear()
+        uidLabelCache.clear()
         VpnStateHolder.updateCacheSize(0)
     }
 
@@ -543,9 +662,9 @@ class VeilVpnService : VpnService() {
         private const val TUN_DNS_IPV6 = "fd00:1::2"
 
         private const val MAX_CONCURRENT_DOH = 6
-        private const val MAX_CACHE_ENTRIES = 64
-        private const val CACHE_TTL_MS = 30_000L
-        private const val CACHE_TTL_ECO_MS = 60_000L
+        const val MAX_CACHE_ENTRIES = 128
+        private const val CACHE_TTL_MS = 60_000L
+        private const val CACHE_TTL_ECO_MS = 180_000L
 
         const val ACTION_START = "com.example.vpn.ACTION_START"
         const val ACTION_STOP = "com.example.vpn.ACTION_STOP"

@@ -21,6 +21,12 @@ data class DomainCheckResult(
     val category: BlockCategory?,
     val matchedRule: String?,
     val reason: String,
+    val sourceLabel: String = "System & Web",
+)
+
+data class AppBlockStat(
+    val appName: String,
+    val blockedCount: Long,
 )
 
 data class DohResolver(
@@ -36,6 +42,16 @@ data class DohResolver(
 )
 
 val BuiltInResolvers = listOf(
+    DohResolver(
+        id = "adguard",
+        name = "AdGuard DNS",
+        provider = "94.140.14.14",
+        dohUrl = "https://dns.adguard-dns.com/dns-query",
+        bootstrapIp = "94.140.14.14",
+        jurisdiction = "Cyprus",
+        tags = listOf("Ad Block", "TLS 1.3", "No Logs"),
+        description = "Double-layer protection: 100k+ server-side ad & tracker filters combined with on-device sinkhole.",
+    ),
     DohResolver(
         id = "cloudflare",
         name = "Cloudflare",
@@ -55,16 +71,6 @@ val BuiltInResolvers = listOf(
         jurisdiction = "Global Anycast",
         tags = listOf("TLS 1.3", "DNSSEC", "Reliable"),
         description = "High-availability global anycast DNS-over-HTTPS resolver with strong uptime.",
-    ),
-    DohResolver(
-        id = "adguard",
-        name = "AdGuard DNS",
-        provider = "94.140.14.14",
-        dohUrl = "https://dns.adguard-dns.com/dns-query",
-        bootstrapIp = "94.140.14.14",
-        jurisdiction = "Cyprus",
-        tags = listOf("Server Block", "No Logs", "DoH"),
-        description = "Secondary server-level ad and tracker filtering layered with on-device sinkhole.",
     ),
     DohResolver(
         id = "quad9",
@@ -104,11 +110,29 @@ data class TrafficSample(
     val blockedDelta: Int,
 )
 
+data class EncryptionProof(
+    val vpnInterfaceActive: Boolean,
+    val osVpnTransportDetected: Boolean,
+    val dohResolverName: String,
+    val dohEndpoint: String,
+    val tlsVersion: String,
+    val cipherSuite: String,
+    val httpProtocol: String,
+    val certSha256Fingerprint: String,
+    val dohLatencyMs: Long,
+    val edgeEgressIp: String,
+    val edgeTlsVersion: String,
+    val edgeDatacenter: String,
+    val plaintextDnsLeaks: Long,
+    val encryptedDnsQueries: Long,
+    val verifiedAtMillis: Long = System.currentTimeMillis(),
+)
+
 data class VpnRuntimeSnapshot(
     val status: VpnStatus = VpnStatus.DISCONNECTED,
     val connectedSinceMillis: Long = 0L,
-    val activeResolverName: String = "Cloudflare",
-    val activeDohUrl: String = "https://cloudflare-dns.com/dns-query",
+    val activeResolverName: String = "AdGuard DNS",
+    val activeDohUrl: String = "https://dns.adguard-dns.com/dns-query",
     val totalQueries: Long = 0L,
     val encryptedQueries: Long = 0L,
     val blockedAds: Long = 0L,
@@ -121,6 +145,10 @@ data class VpnRuntimeSnapshot(
     val fallbackUdpQueries: Long = 0L,
     val lastError: String? = null,
     val history: List<TrafficSample> = emptyList(),
+    val blockedByApp: List<AppBlockStat> = emptyList(),
+    val liveTlsVersion: String = "",
+    val liveCipherSuite: String = "",
+    val liveCertFingerprint: String = "",
 ) {
     val totalBlocked: Long
         get() = blockedAds + blockedTrackers + blockedTelemetry + blockedMalware + blockedCustom
@@ -130,7 +158,7 @@ data class VpnRuntimeSnapshot(
 }
 
 data class UserPreferences(
-    val selectedResolverId: String = "cloudflare",
+    val selectedResolverId: String = "adguard",
     val customDohUrl: String = "",
     val blockAds: Boolean = true,
     val blockTrackers: Boolean = true,
@@ -141,7 +169,8 @@ data class UserPreferences(
     val maskIpByDefault: Boolean = true,
     val oledBlackMode: Boolean = false,
     val ecoBatteryMode: Boolean = true,
-    val localPasskey: String = "",
+    val passkeyHash: String = "",
+    val vaultAccountId: String = "",
     val onboardingCompleted: Boolean = false,
     val customBlocklist: Set<String> = emptySet(),
     val customAllowlist: Set<String> = emptySet(),

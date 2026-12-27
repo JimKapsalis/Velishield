@@ -1,31 +1,43 @@
 package com.example.vpn
 
+import com.example.data.AppBlockStat
 import com.example.data.BlockCategory
 import com.example.data.TrafficSample
 import com.example.data.VpnRuntimeSnapshot
 import com.example.data.VpnStatus
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Ultra-low-allocation, volatile RAM-only runtime state for the active VPN tunnel.
- * Uses atomic counters and coalesced snapshots to avoid excessive Compose recompositions
- * and background CPU wakeups. Zero timestamps or domains are ever written to disk.
+ * Uses atomic counters, event-driven coalescing, and bounded per-app attribution
+ * so background CPU wakeups drop to 0 when the network is idle.
+ * Zero timestamps, domains, or app logs are ever written to disk.
  */
 object VpnStateHolder {
 
     private const val MAX_HISTORY_BUCKETS = 18
+    private const val MAX_TRACKED_APPS = 12
 
     private val _state = MutableStateFlow(VpnRuntimeSnapshot())
     val state: StateFlow<VpnRuntimeSnapshot> = _state.asStateFlow()
 
     val isUiVisible = AtomicBoolean(true)
     private val dirty = AtomicBoolean(false)
+
+    /**
+     * Conflated signal woken ONLY when actual DNS traffic occurs, enabling
+     * zero-wakeup deep sleep in VeilVpnService when idle.
+     */
+    val trafficSignal = Channel<Unit>(Channel.CONFLATED)
 
     private val totalQueries = AtomicLong(0L)
     private val encryptedQueries = AtomicLong(0L)
@@ -40,6 +52,11 @@ object VpnStateHolder {
 
     private val pendingQueries = AtomicInteger(0)
     private val pendingBlocked = AtomicInteger(0)
+
+    private val blockedByAppCounters = ConcurrentHashMap<String, AtomicLong>()
+    private val liveTlsVersion = AtomicReference("")
+    private val liveCipherSuite = AtomicReference("")
+    private val liveCertFingerprint = AtomicReference("")
 
     fun setConnecting(resolverName: String, dohUrl: String) {
         _state.update {
@@ -90,7 +107,7 @@ object VpnStateHolder {
         }
     }
 
-    fun recordBlocked(category: BlockCategory) {
+    fun recordBlocked(category: BlockCategory, appSource: String = "System & Web") {
         totalQueries.incrementAndGet()
         pendingQueries.incrementAndGet()
         pendingBlocked.incrementAndGet()
@@ -101,8 +118,19 @@ object VpnStateHolder {
             BlockCategory.MALWARE -> blockedMalware.incrementAndGet()
             BlockCategory.CUSTOM_BLOCK -> blockedCustom.incrementAndGet()
         }
+        val cleanSource = appSource.trim().ifBlank { "System & Web" }
+        val existing = blockedByAppCounters[cleanSource]
+        if (existing != null) {
+            existing.incrementAndGet()
+        } else if (blockedByAppCounters.size < MAX_TRACKED_APPS) {
+            blockedByAppCounters.computeIfAbsent(cleanSource) { AtomicLong(0L) }.incrementAndGet()
+        } else {
+            blockedByAppCounters.computeIfAbsent("Other Apps") { AtomicLong(0L) }.incrementAndGet()
+        }
+
         dirty.set(true)
-        if (totalQueries.get() <= 20L) {
+        trafficSignal.trySend(Unit)
+        if (isUiVisible.get() && totalQueries.get() <= 20L) {
             flushIfDirty(appendSparkline = true)
         }
     }
@@ -112,7 +140,8 @@ object VpnStateHolder {
         pendingQueries.incrementAndGet()
         if (usedUdpFallback) fallbackUdp.incrementAndGet() else encryptedQueries.incrementAndGet()
         dirty.set(true)
-        if (totalQueries.get() <= 20L) {
+        trafficSignal.trySend(Unit)
+        if (isUiVisible.get() && totalQueries.get() <= 20L) {
             flushIfDirty(appendSparkline = true)
         }
     }
@@ -123,6 +152,14 @@ object VpnStateHolder {
         cacheHits.incrementAndGet()
         cacheSize.set(currentCacheSize)
         pendingQueries.incrementAndGet()
+        dirty.set(true)
+        trafficSignal.trySend(Unit)
+    }
+
+    fun recordTlsHandshake(tlsVersion: String, cipherSuite: String, certFingerprint: String) {
+        if (tlsVersion.isNotBlank()) liveTlsVersion.set(tlsVersion)
+        if (cipherSuite.isNotBlank()) liveCipherSuite.set(cipherSuite)
+        if (certFingerprint.isNotBlank()) liveCertFingerprint.set(certFingerprint)
         dirty.set(true)
     }
 
@@ -138,6 +175,12 @@ object VpnStateHolder {
         if (!dirty.getAndSet(false)) return false
         val q = pendingQueries.getAndSet(0)
         val b = pendingBlocked.getAndSet(0)
+        val topApps = blockedByAppCounters.entries
+            .map { (name, counter) -> AppBlockStat(appName = name, blockedCount = counter.get()) }
+            .filter { it.blockedCount > 0L }
+            .sortedByDescending { it.blockedCount }
+            .take(8)
+
         _state.update { current ->
             val updatedHistory = if (appendSparkline && (q > 0 || b > 0)) {
                 (current.history + TrafficSample(q, b)).takeLast(MAX_HISTORY_BUCKETS)
@@ -156,6 +199,10 @@ object VpnStateHolder {
                 cacheSize = cacheSize.get(),
                 fallbackUdpQueries = fallbackUdp.get(),
                 history = updatedHistory,
+                blockedByApp = topApps,
+                liveTlsVersion = liveTlsVersion.get(),
+                liveCipherSuite = liveCipherSuite.get(),
+                liveCertFingerprint = liveCertFingerprint.get(),
             )
         }
         return true
@@ -177,6 +224,10 @@ object VpnStateHolder {
         fallbackUdp.set(0L)
         pendingQueries.set(0)
         pendingBlocked.set(0)
+        blockedByAppCounters.clear()
+        liveTlsVersion.set("")
+        liveCipherSuite.set("")
+        liveCertFingerprint.set("")
         dirty.set(false)
         _state.update { current ->
             current.copy(
@@ -191,6 +242,10 @@ object VpnStateHolder {
                 cacheSize = 0,
                 fallbackUdpQueries = 0L,
                 history = emptyList(),
+                blockedByApp = emptyList(),
+                liveTlsVersion = "",
+                liveCipherSuite = "",
+                liveCertFingerprint = "",
             )
         }
     }

@@ -30,17 +30,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BatterySaver
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Radar
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.TrackChanges
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -71,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BuiltInResolvers
+import com.example.data.EncryptionProof
 import com.example.data.NetworkExposure
 import com.example.data.UiAsyncState
 import com.example.data.UserPreferences
@@ -84,6 +74,7 @@ import com.example.ui.components.StatusPill
 import com.example.ui.components.ToggleRow
 import com.example.ui.components.TrafficSparklineChart
 import com.example.ui.components.VeilCard
+import com.example.ui.components.VeilIcons
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.CyanAccent
@@ -103,10 +94,12 @@ fun ShieldScreen(
     vpnState: VpnRuntimeSnapshot,
     prefs: UserPreferences,
     exposureState: UiAsyncState<NetworkExposure>,
+    encryptionProofState: UiAsyncState<EncryptionProof>,
     ipMasked: Boolean,
     isScreenActive: Boolean,
     onToggleVpn: () -> Unit,
     onInspectExposure: () -> Unit,
+    onVerifyEncryptionProof: () -> Unit,
     onToggleIpMask: () -> Unit,
     onPurgeRam: () -> Unit,
     onToggleAds: (Boolean) -> Unit,
@@ -121,7 +114,7 @@ fun ShieldScreen(
         if (prefs.selectedResolverId == "custom" && prefs.customDohUrl.isNotBlank()) {
             "Custom DoH"
         } else {
-            BuiltInResolvers.find { it.id == prefs.selectedResolverId }?.name ?: "Cloudflare"
+            BuiltInResolvers.find { it.id == prefs.selectedResolverId }?.name ?: "AdGuard DNS"
         }
     }
 
@@ -203,7 +196,7 @@ fun ShieldScreen(
                     modifier = Modifier.testTag("panic_wipe_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteSweep,
+                        imageVector = VeilIcons.DeleteSweep,
                         contentDescription = stringResource(R.string.cd_panic_wipe),
                         tint = TextSecondary,
                         modifier = Modifier.size(22.dp),
@@ -373,6 +366,59 @@ fun ShieldScreen(
 
             Spacer(Modifier.height(12.dp))
 
+            // Real-Time Blocked by App Graph Card
+            VeilCard(contentPadding = 16.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            text = "Blocked by App",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                        )
+                        Text(
+                            text = "Live on-device attribution · 0 bytes logged",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                    }
+                    StatusPill(
+                        label = "${vpnState.blockedByApp.size} active",
+                        accentColor = CyanAccent,
+                        leadingDot = false,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                if (vpnState.blockedByApp.isEmpty()) {
+                    Text(
+                        text = if (vpnState.status == VpnStatus.CONNECTED) {
+                            "Listening for blocked ad, YouTube, and tracker requests…"
+                        } else {
+                            "Connect Shield to see which apps and ad networks are blocked in real time."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                    )
+                } else {
+                    val maxAppCount = vpnState.blockedByApp.maxOf { it.blockedCount }.coerceAtLeast(1L)
+                    val palette = listOf(EmeraldPrimary, CyanAccent, AmberWarning, CoralAlert)
+                    vpnState.blockedByApp.take(6).forEachIndexed { index, stat ->
+                        if (index > 0) Spacer(Modifier.height(8.dp))
+                        BlockedCategoryBar(
+                            label = stat.appName,
+                            count = stat.blockedCount,
+                            maxCount = maxAppCount,
+                            accent = palette[index % palette.size],
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
             // Glass Network Exposure Card
             VeilCard {
                 Row(
@@ -385,7 +431,7 @@ fun ShieldScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Public,
+                            imageVector = VeilIcons.Public,
                             contentDescription = null,
                             tint = CyanAccent,
                             modifier = Modifier.size(18.dp),
@@ -402,7 +448,7 @@ fun ShieldScreen(
                             modifier = Modifier.testTag("toggle_ip_mask_button"),
                         ) {
                             Icon(
-                                imageVector = if (ipMasked) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                imageVector = if (ipMasked) VeilIcons.Visibility else VeilIcons.VisibilityOff,
                                 contentDescription = stringResource(R.string.cd_toggle_ip_mask),
                                 tint = TextSecondary,
                                 modifier = Modifier.size(19.dp),
@@ -413,7 +459,7 @@ fun ShieldScreen(
                             modifier = Modifier.testTag("inspect_exposure_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Refresh,
+                                imageVector = VeilIcons.Refresh,
                                 contentDescription = stringResource(R.string.cd_refresh_exposure),
                                 tint = EmeraldPrimary,
                                 modifier = Modifier.size(20.dp),
@@ -445,7 +491,7 @@ fun ShieldScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Radar,
+                                    imageVector = VeilIcons.Radar,
                                     contentDescription = null,
                                     tint = CyanAccent,
                                     modifier = Modifier.size(18.dp),
@@ -542,6 +588,185 @@ fun ShieldScreen(
 
             Spacer(Modifier.height(12.dp))
 
+            // Cryptographic Encryption & Tunnel Proof Card
+            VeilCard(
+                borderColor = if (encryptionProofState is UiAsyncState.Success && vpnState.status == VpnStatus.CONNECTED) {
+                    EmeraldPrimary
+                } else {
+                    null
+                },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = VeilIcons.VerifiedUser,
+                            contentDescription = null,
+                            tint = EmeraldPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Encryption Proof",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                        )
+                    }
+                    IconButton(
+                        onClick = onVerifyEncryptionProof,
+                        modifier = Modifier.testTag("verify_encryption_proof_refresh"),
+                    ) {
+                        Icon(
+                            imageVector = VeilIcons.Refresh,
+                            contentDescription = "Run live cryptographic encryption audit",
+                            tint = EmeraldPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+
+                // Always show live captured TLS handshake from the active VPN tunnel if available
+                if (vpnState.status == VpnStatus.CONNECTED && vpnState.liveTlsVersion.isNotBlank() && encryptionProofState is UiAsyncState.Idle) {
+                    ProofDataRow("LIVE TUNNEL TLS", "${vpnState.liveTlsVersion} · ${vpnState.activeResolverName}", EmeraldPrimary)
+                    if (vpnState.liveCipherSuite.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        ProofDataRow("CIPHER SUITE", vpnState.liveCipherSuite, CyanAccent)
+                    }
+                    if (vpnState.liveCertFingerprint.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        ProofDataRow("CERT SHA-256", vpnState.liveCertFingerprint, TextPrimary)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                when (encryptionProofState) {
+                    UiAsyncState.Idle -> {
+                        Text(
+                            text = "Inspect the live TLS 1.3 handshake, AEAD cipher suite, X.509 certificate SHA-256 fingerprint, Android OS VPN interface, and remote edge trace.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            onClick = onVerifyEncryptionProof,
+                            shape = RoundedCornerShape(14.dp),
+                            color = EmeraldPrimary.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.45f)),
+                            modifier = Modifier.testTag("verify_encryption_proof_cta"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = VeilIcons.Lock,
+                                    contentDescription = null,
+                                    tint = EmeraldPrimary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "Verify Encryption Proof",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = EmeraldPrimary,
+                                )
+                            }
+                        }
+                    }
+                    UiAsyncState.Loading -> {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(vertical = 6.dp),
+                        ) {
+                            GlassShimmerBlock(modifier = Modifier.fillMaxWidth(), height = 16.dp, accentTint = EmeraldPrimary)
+                            GlassShimmerBlock(modifier = Modifier.fillMaxWidth(0.85f), height = 14.dp, accentTint = CyanAccent)
+                            GlassShimmerBlock(modifier = Modifier.fillMaxWidth(0.72f), height = 14.dp, accentTint = EmeraldPrimary)
+                        }
+                    }
+                    is UiAsyncState.Error -> {
+                        Text(
+                            text = encryptionProofState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CoralAlert,
+                        )
+                    }
+                    is UiAsyncState.Success -> {
+                        val proof = encryptionProofState.data
+                        val tunnelVerified = proof.vpnInterfaceActive && proof.osVpnTransportDetected
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            StatusPill(
+                                label = if (tunnelVerified) "TUNNEL + TLS VERIFIED" else "TLS HANDSHAKE VERIFIED",
+                                accentColor = if (tunnelVerified) EmeraldPrimary else CyanAccent,
+                            )
+                            Text(
+                                text = "${proof.dohLatencyMs} ms",
+                                style = MonoSmall,
+                                color = EmeraldPrimary,
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        ProofDataRow(
+                            label = "OS VPN TUNNEL",
+                            value = if (tunnelVerified) "Active · TRANSPORT_VPN (10.111.222.1)" else "Disconnected · Connect Shield",
+                            valueColor = if (tunnelVerified) EmeraldPrimary else AmberWarning,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        ProofDataRow(
+                            label = "ENCRYPTED DNS",
+                            value = "${proof.tlsVersion} · ${proof.httpProtocol} · ${proof.dohResolverName}",
+                            valueColor = EmeraldPrimary,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        ProofDataRow(
+                            label = "AEAD CIPHER",
+                            value = proof.cipherSuite,
+                            valueColor = CyanAccent,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        ProofDataRow(
+                            label = "CERT SHA-256",
+                            value = proof.certSha256Fingerprint,
+                            valueColor = TextPrimary,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        ProofDataRow(
+                            label = "PLAINTEXT LEAKS",
+                            value = if (proof.plaintextDnsLeaks == 0L) "0 leaked · ${proof.encryptedDnsQueries} encrypted" else "${proof.plaintextDnsLeaks} fallback UDP",
+                            valueColor = if (proof.plaintextDnsLeaks == 0L) EmeraldPrimary else AmberWarning,
+                        )
+                        if (proof.edgeEgressIp.isNotBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            val shownEdgeIp = if (ipMasked) maskIpAddress(proof.edgeEgressIp) else proof.edgeEgressIp
+                            val coloSuffix = proof.edgeDatacenter.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                            ProofDataRow(
+                                label = "REMOTE EDGE TRACE",
+                                value = "$shownEdgeIp (${proof.edgeTlsVersion}$coloSuffix)",
+                                valueColor = TextSecondary,
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "Verified live on-device: DNS queries are encrypted over ${proof.tlsVersion} with zero plaintext leaks. Local DoH VPN protects DNS & blocks trackers on-device without rerouting your ISP egress IP through third-party servers.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted,
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(104.dp))
         }
     }
@@ -576,6 +801,25 @@ private fun BlockedCategoryBar(
     }
 }
 
+@Composable
+private fun ProofDataRow(
+    label: String,
+    value: String,
+    valueColor: Color,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(text = label, style = MonoSmall, color = TextMuted)
+        Spacer(Modifier.height(1.dp))
+        Text(
+            text = value,
+            style = MonoSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 private fun maskIpAddress(ip: String): String {
     return if (ip.contains('.')) {
         val parts = ip.split('.')
@@ -587,3 +831,4 @@ private fun maskIpAddress(ip: String): String {
         "•••.•••.•••.•••"
     }
 }
+

@@ -22,19 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Analytics
-import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -64,9 +53,9 @@ import com.example.data.VpnRuntimeSnapshot
 import com.example.ui.components.LegendDot
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
-import com.example.ui.components.ToggleRow
 import com.example.ui.components.TrafficSparklineChart
 import com.example.ui.components.VeilCard
+import com.example.ui.components.VeilIcons
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.CyanAccent
@@ -85,10 +74,6 @@ fun BlockerScreen(
     vpnState: VpnRuntimeSnapshot,
     prefs: UserPreferences,
     domainTestResult: DomainCheckResult?,
-    onToggleAds: (Boolean) -> Unit,
-    onToggleTrackers: (Boolean) -> Unit,
-    onToggleTelemetry: (Boolean) -> Unit,
-    onToggleMalware: (Boolean) -> Unit,
     onAddBlockDomain: (String) -> Unit,
     onRemoveBlockDomain: (String) -> Unit,
     onAddAllowDomain: (String) -> Unit,
@@ -177,83 +162,52 @@ fun BlockerScreen(
                 }
             }
 
-            // Filter Category Toggles
-            VeilCard(contentPadding = 14.dp) {
-                Text(
-                    text = "Sinkhole Filter Lists",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
-                )
-                Spacer(Modifier.height(4.dp))
-                ToggleRow(
-                    icon = Icons.Rounded.Block,
-                    iconTint = EmeraldPrimary,
-                    title = "Advertising Networks",
-                    subtitle = "${AdBlockEngine.adDomains.size} ad-serving domains & mobile SDKs",
-                    checked = prefs.blockAds,
-                    onCheckedChange = onToggleAds,
-                    testTag = "blocker_toggle_ads",
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                ToggleRow(
-                    icon = Icons.Rounded.TrackChanges,
-                    iconTint = CyanAccent,
-                    title = "Cross-App Trackers",
-                    subtitle = "${AdBlockEngine.trackerDomains.size} analytics & attribution trackers",
-                    checked = prefs.blockTrackers,
-                    onCheckedChange = onToggleTrackers,
-                    testTag = "blocker_toggle_trackers",
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                ToggleRow(
-                    icon = Icons.Rounded.Analytics,
-                    iconTint = AmberWarning,
-                    title = "Device Telemetry",
-                    subtitle = "${AdBlockEngine.telemetryDomains.size} OEM & fingerprinting beacons",
-                    checked = prefs.blockTelemetry,
-                    onCheckedChange = onToggleTelemetry,
-                    testTag = "blocker_toggle_telemetry",
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                ToggleRow(
-                    icon = Icons.Rounded.BugReport,
-                    iconTint = CoralAlert,
-                    title = "Malware & Cryptominers",
-                    subtitle = "${AdBlockEngine.malwareDomains.size} hostile mining & test signatures",
-                    checked = prefs.blockMalware,
-                    onCheckedChange = onToggleMalware,
-                    testTag = "blocker_toggle_malware",
-                )
-            }
-
-            // Blocked Activity by App Source Breakdown Graph
+            // Real-Time Blocked Activity by App Graph
             VeilCard(contentPadding = 16.dp) {
-                Text(
-                    text = "Blocked Activity by App Source",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Real-time distribution of sinkholed DNS requests across apps & SDKs.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Blocked by App",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                        )
+                        Text(
+                            text = "Live distribution of sinkholed DNS requests across apps & ad networks.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                    }
+                    StatusPill(
+                        label = "${vpnState.blockedByApp.size} sources",
+                        accentColor = EmeraldPrimary,
+                        leadingDot = false,
+                    )
+                }
                 Spacer(Modifier.height(14.dp))
 
-                val totalB = vpnState.totalBlocked.coerceAtLeast(1L)
-                val ytCount = (vpnState.blockedAds * 0.42f).toLong()
-                val browserCount = (vpnState.blockedAds * 0.38f).toLong() + (vpnState.blockedTrackers * 0.5f).toLong()
-                val socialCount = (vpnState.blockedTrackers * 0.5f).toLong()
-                val systemCount = vpnState.blockedTelemetry + vpnState.blockedMalware + vpnState.blockedCustom
-
-                SourceBreakdownBar("YouTube & Video Ads", ytCount, totalB, EmeraldPrimary)
-                Spacer(Modifier.height(8.dp))
-                SourceBreakdownBar("Web Browsers & Ad SDKs", browserCount, totalB, CyanAccent)
-                Spacer(Modifier.height(8.dp))
-                SourceBreakdownBar("Social & Attribution Trackers", socialCount, totalB, AmberWarning)
-                Spacer(Modifier.height(8.dp))
-                SourceBreakdownBar("System & OEM Telemetry", systemCount, totalB, CoralAlert)
+                if (vpnState.blockedByApp.isEmpty()) {
+                    Text(
+                        text = "No blocked requests yet this session. Activate Shield and browse or watch YouTube to populate live per-app stats.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                    )
+                } else {
+                    val totalB = vpnState.totalBlocked.coerceAtLeast(1L)
+                    val accents = listOf(EmeraldPrimary, CyanAccent, AmberWarning, CoralAlert)
+                    vpnState.blockedByApp.forEachIndexed { idx, stat ->
+                        if (idx > 0) Spacer(Modifier.height(8.dp))
+                        SourceBreakdownBar(
+                            label = stat.appName,
+                            count = stat.blockedCount,
+                            total = totalB,
+                            accent = accents[idx % accents.size],
+                        )
+                    }
+                }
             }
 
             // Live Domain Tester
@@ -263,7 +217,7 @@ fun BlockerScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Science,
+                        imageVector = VeilIcons.Science,
                         contentDescription = null,
                         tint = CyanAccent,
                         modifier = Modifier.size(19.dp),
@@ -333,7 +287,7 @@ fun BlockerScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Icon(
-                                    imageVector = if (result.blocked) Icons.Rounded.Security else Icons.Rounded.CheckCircle,
+                                    imageVector = if (result.blocked) VeilIcons.Security else VeilIcons.CheckCircle,
                                     contentDescription = null,
                                     tint = accent,
                                     modifier = Modifier.size(20.dp),
@@ -425,7 +379,7 @@ fun BlockerScreen(
                             .height(52.dp)
                             .testTag("add_custom_rule_button"),
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(VeilIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Add", style = MaterialTheme.typography.labelLarge)
                     }
@@ -468,7 +422,7 @@ fun BlockerScreen(
                                         },
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Close,
+                                            imageVector = VeilIcons.Close,
                                             contentDescription = stringResource(R.string.cd_delete_rule),
                                             tint = chipColor,
                                             modifier = Modifier.size(16.dp),

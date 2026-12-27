@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,18 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Splitscreen
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,18 +46,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.UserPreferences
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.components.ToggleRow
 import com.example.ui.components.VeilCard
+import com.example.ui.components.VeilIcons
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.CyanAccent
@@ -92,6 +80,7 @@ fun PrivacyScreen(
     onToggleEcoMode: (Boolean) -> Unit,
     onAddExcludedPackage: (String) -> Unit,
     onRemoveExcludedPackage: (String) -> Unit,
+    onLockVault: () -> Unit,
     onPurgeRam: () -> Unit,
     onFactoryReset: () -> Unit,
     modifier: Modifier = Modifier,
@@ -123,11 +112,6 @@ fun PrivacyScreen(
             )
 
             // Zero-Log Glass Vault Banner
-            val vaultPlaceholder = if (LocalInspectionMode.current) {
-                painterResource(R.drawable.img_zero_log_vault_1798286391058)
-            } else {
-                null
-            }
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -135,11 +119,9 @@ fun PrivacyScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    AsyncImage(
-                        model = R.drawable.img_zero_log_vault_1798286391058,
+                    Image(
+                        painter = painterResource(R.drawable.img_zero_log_vault_1798286391058),
                         contentDescription = stringResource(R.string.cd_vault_banner),
-                        placeholder = vaultPlaceholder,
-                        error = vaultPlaceholder,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(152.dp),
@@ -186,7 +168,53 @@ fun PrivacyScreen(
             ) {
                 AuditTile("Disk Logs", "0 B", EmeraldPrimary, Modifier.weight(1f))
                 AuditTile("Heap RAM", "$heapUsageMb MB", CyanAccent, Modifier.weight(1f))
-                AuditTile("DNS Cache", "$dnsCacheEntries/64", AmberWarning, Modifier.weight(1f))
+                AuditTile("DNS Cache", "$dnsCacheEntries/128", AmberWarning, Modifier.weight(1f))
+            }
+
+            // Local Anonymous Account & Vault Lock Card
+            VeilCard(contentPadding = 16.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "LOCAL VAULT ACCOUNT",
+                            style = MonoSmall,
+                            color = TextMuted,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = prefs.vaultAccountId.ifBlank { "Local Device Vault" },
+                            style = MonoMedium,
+                            color = CyanAccent,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "PBKDF2 salted passkey · 100% offline",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onLockVault,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("privacy_lock_vault_button"),
+                    ) {
+                        Icon(
+                            imageVector = VeilIcons.Lock,
+                            contentDescription = null,
+                            tint = EmeraldPrimary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Lock", color = EmeraldPrimary, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
             }
 
             // Hardening Switches
@@ -198,7 +226,7 @@ fun PrivacyScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 ToggleRow(
-                    icon = Icons.Rounded.Security,
+                    icon = VeilIcons.Security,
                     iconTint = EmeraldPrimary,
                     title = "Eco Battery Mode",
                     subtitle = "Disables idle animations, caps DoH pool & extends RAM cache",
@@ -208,7 +236,7 @@ fun PrivacyScreen(
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ToggleRow(
-                    icon = Icons.Rounded.Lock,
+                    icon = VeilIcons.Lock,
                     iconTint = EmeraldPrimary,
                     title = "Strict DoH Only",
                     subtitle = "Fail closed if encrypted TLS 1.3 resolver is unreachable",
@@ -218,7 +246,7 @@ fun PrivacyScreen(
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ToggleRow(
-                    icon = Icons.Rounded.Shield,
+                    icon = VeilIcons.Shield,
                     iconTint = CyanAccent,
                     title = "IPv6 Leak Guard",
                     subtitle = "Assigns local IPv6 sinkhole address inside TUN interface",
@@ -228,7 +256,7 @@ fun PrivacyScreen(
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ToggleRow(
-                    icon = Icons.Rounded.VisibilityOff,
+                    icon = VeilIcons.VisibilityOff,
                     iconTint = AmberWarning,
                     title = "Mask Public IP by Default",
                     subtitle = "Blur detected egress IP on the Shield dashboard",
@@ -238,7 +266,7 @@ fun PrivacyScreen(
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ToggleRow(
-                    icon = Icons.Rounded.DarkMode,
+                    icon = VeilIcons.DarkMode,
                     iconTint = TextPrimary,
                     title = "Pure OLED Black Mode",
                     subtitle = "Uses #000000 true black canvas for OLED displays",
@@ -274,7 +302,7 @@ fun PrivacyScreen(
                                 .background(CyanAccent.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Rounded.Security, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(20.dp))
+                            Icon(VeilIcons.Security, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(20.dp))
                         }
                         Column {
                             Text(
@@ -290,7 +318,7 @@ fun PrivacyScreen(
                         }
                     }
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        imageVector = VeilIcons.OpenInNew,
                         contentDescription = "Open VPN settings",
                         tint = CyanAccent,
                         modifier = Modifier.size(20.dp),
@@ -304,7 +332,7 @@ fun PrivacyScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.Splitscreen, contentDescription = null, tint = AmberWarning, modifier = Modifier.size(19.dp))
+                    Icon(VeilIcons.Splitscreen, contentDescription = null, tint = AmberWarning, modifier = Modifier.size(19.dp))
                     Text(
                         text = "Split Tunneling (Bypass List)",
                         style = MaterialTheme.typography.titleMedium,
@@ -347,7 +375,7 @@ fun PrivacyScreen(
                             .height(52.dp)
                             .testTag("add_split_tunnel_button"),
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(VeilIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Add", style = MaterialTheme.typography.labelLarge)
                     }
@@ -377,7 +405,7 @@ fun PrivacyScreen(
                                     Text(text = pkg, style = MonoSmall, color = TextPrimary)
                                     IconButton(onClick = { onRemoveExcludedPackage(pkg) }) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Close,
+                                            imageVector = VeilIcons.Close,
                                             contentDescription = "Remove excluded package",
                                             tint = AmberWarning,
                                             modifier = Modifier.size(16.dp),
@@ -411,7 +439,7 @@ fun PrivacyScreen(
                             .height(48.dp)
                             .testTag("privacy_purge_ram_button"),
                     ) {
-                        Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
+                        Icon(VeilIcons.DeleteSweep, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Purge RAM", color = CyanAccent, style = MaterialTheme.typography.labelLarge)
                     }
@@ -428,7 +456,7 @@ fun PrivacyScreen(
                             .height(48.dp)
                             .testTag("privacy_factory_reset_button"),
                     ) {
-                        Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(VeilIcons.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Reset All", style = MaterialTheme.typography.labelLarge)
                     }

@@ -42,17 +42,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Policy
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Policy
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -94,6 +83,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.VpnStatus
 import com.example.ui.VeilViewModel
 import com.example.ui.components.GlassBackdrop
+import com.example.ui.components.VeilIcons
 import com.example.ui.screens.BlockerScreen
 import com.example.ui.screens.LeaksScreen
 import com.example.ui.screens.NetworkScreen
@@ -117,11 +107,11 @@ private enum class VeilDestination(
     val unselectedIcon: ImageVector,
     val testTag: String,
 ) {
-    SHIELD("shield", "Shield", Icons.Rounded.Shield, Icons.Outlined.Shield, "nav_shield"),
-    BLOCKER("blocker", "Blocker", Icons.Rounded.Block, Icons.Outlined.Block, "nav_blocker"),
-    LEAKS("leaks", "Leaks", Icons.Rounded.Policy, Icons.Outlined.Policy, "nav_leaks"),
-    NETWORK("network", "Network", Icons.Rounded.Dns, Icons.Outlined.Dns, "nav_network"),
-    PRIVACY("privacy", "Privacy", Icons.Rounded.Lock, Icons.Outlined.Lock, "nav_privacy"),
+    SHIELD("shield", "Shield", VeilIcons.Shield, VeilIcons.ShieldOutlined, "nav_shield"),
+    BLOCKER("blocker", "Blocker", VeilIcons.Block, VeilIcons.BlockOutlined, "nav_blocker"),
+    LEAKS("leaks", "Leaks", VeilIcons.Policy, VeilIcons.PolicyOutlined, "nav_leaks"),
+    NETWORK("network", "Network", VeilIcons.Dns, VeilIcons.DnsOutlined, "nav_network"),
+    PRIVACY("privacy", "Privacy", VeilIcons.Lock, VeilIcons.LockOutlined, "nav_privacy"),
 }
 
 class MainActivity : ComponentActivity() {
@@ -141,9 +131,11 @@ class MainActivity : ComponentActivity() {
 private fun VeilShieldApp(viewModel: VeilViewModel = viewModel()) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val isPrefsLoaded by viewModel.isPrefsLoaded.collectAsStateWithLifecycle()
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val vpnState by viewModel.vpnState.collectAsStateWithLifecycle()
     val exposureState by viewModel.exposureState.collectAsStateWithLifecycle()
+    val encryptionProofState by viewModel.encryptionProofState.collectAsStateWithLifecycle()
     val ipMasked by viewModel.ipMasked.collectAsStateWithLifecycle()
     val latencies by viewModel.resolverLatencies.collectAsStateWithLifecycle()
     val isPinging by viewModel.isPingingResolvers.collectAsStateWithLifecycle()
@@ -157,12 +149,23 @@ private fun VeilShieldApp(viewModel: VeilViewModel = viewModel()) {
     var currentDestination by rememberSaveable { mutableStateOf(VeilDestination.SHIELD) }
     var isScreenActive by remember { mutableStateOf(true) }
     var heapUsageMb by remember { mutableIntStateOf(viewModel.currentHeapMb()) }
-    var isAuthenticated by rememberSaveable { mutableStateOf(false) }
+    var isManuallyLocked by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // If local passkey has not been created yet or user needs to unlock
-    val needsOnboarding = prefs.localPasskey.isBlank()
-    val isLocked = !needsOnboarding && !isAuthenticated
+    if (!isPrefsLoaded) {
+        VeilShieldTheme(oledPureBlack = prefs.oledBlackMode) {
+            GlassBackdrop(
+                oledPureBlack = prefs.oledBlackMode,
+                isProtected = false,
+            ) {
+                Box(modifier = Modifier.fillMaxSize())
+            }
+        }
+        return
+    }
+
+    val needsOnboarding = prefs.passkeyHash.isBlank()
+    val isLocked = !needsOnboarding && isManuallyLocked
 
     if (needsOnboarding || isLocked) {
         VeilShieldTheme(oledPureBlack = prefs.oledBlackMode) {
@@ -173,12 +176,14 @@ private fun VeilShieldApp(viewModel: VeilViewModel = viewModel()) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     OnboardingAuthScreen(
                         isUnlockMode = !needsOnboarding,
-                        onAuthSuccess = { passkey ->
-                            if (needsOnboarding) {
-                                viewModel.setLocalPasskey(passkey)
-                            }
-                            isAuthenticated = true
+                        vaultAccountId = prefs.vaultAccountId,
+                        onCreateVault = viewModel::createLocalVault,
+                        onVerifyPasskey = viewModel::verifyLocalPasskey,
+                        onResetVault = {
+                            viewModel.fullFactoryReset()
+                            isManuallyLocked = false
                         },
+                        onUnlocked = { isManuallyLocked = false },
                     )
                 }
             }
@@ -341,10 +346,12 @@ private fun VeilShieldApp(viewModel: VeilViewModel = viewModel()) {
                                             vpnState = vpnState,
                                             prefs = prefs,
                                             exposureState = exposureState,
+                                            encryptionProofState = encryptionProofState,
                                             ipMasked = ipMasked,
                                             isScreenActive = isScreenActive,
                                             onToggleVpn = handleToggleVpn,
                                             onInspectExposure = viewModel::inspectExposure,
+                                            onVerifyEncryptionProof = viewModel::verifyEncryptionProof,
                                             onToggleIpMask = viewModel::toggleIpMask,
                                             onPurgeRam = viewModel::purgeSessionOnly,
                                             onToggleAds = viewModel::setBlockAds,
@@ -358,10 +365,6 @@ private fun VeilShieldApp(viewModel: VeilViewModel = viewModel()) {
                                             vpnState = vpnState,
                                             prefs = prefs,
                                             domainTestResult = domainTestResult,
-                                            onToggleAds = viewModel::setBlockAds,
-                                            onToggleTrackers = viewModel::setBlockTrackers,
-                                            onToggleTelemetry = viewModel::setBlockTelemetry,
-                                            onToggleMalware = viewModel::setBlockMalware,
                                             onAddBlockDomain = viewModel::addBlockDomain,
                                             onRemoveBlockDomain = viewModel::removeBlockDomain,
                                             onAddAllowDomain = viewModel::addAllowDomain,
@@ -403,8 +406,12 @@ private fun VeilShieldApp(viewModel: VeilViewModel = viewModel()) {
                                             onToggleEcoMode = viewModel::setEcoBatteryMode,
                                             onAddExcludedPackage = viewModel::addExcludedPackage,
                                             onRemoveExcludedPackage = viewModel::removeExcludedPackage,
+                                            onLockVault = { isManuallyLocked = true },
                                             onPurgeRam = viewModel::purgeSessionOnly,
-                                            onFactoryReset = viewModel::fullFactoryReset,
+                                            onFactoryReset = {
+                                                viewModel.fullFactoryReset()
+                                                isManuallyLocked = false
+                                            },
                                         )
                                     }
                                 }

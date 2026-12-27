@@ -29,7 +29,9 @@ class PreferencesRepository(private val context: Context) {
         val MASK_IP_BY_DEFAULT = booleanPreferencesKey("mask_ip_by_default")
         val OLED_BLACK_MODE = booleanPreferencesKey("oled_black_mode")
         val ECO_BATTERY_MODE = booleanPreferencesKey("eco_battery_mode")
-        val LOCAL_PASSKEY = stringPreferencesKey("local_passkey")
+        val LOCAL_PASSKEY_LEGACY = stringPreferencesKey("local_passkey")
+        val PASSKEY_HASH = stringPreferencesKey("passkey_hash")
+        val VAULT_ACCOUNT_ID = stringPreferencesKey("vault_account_id")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val CUSTOM_BLOCKLIST = stringSetPreferencesKey("custom_blocklist")
         val CUSTOM_ALLOWLIST = stringSetPreferencesKey("custom_allowlist")
@@ -39,8 +41,11 @@ class PreferencesRepository(private val context: Context) {
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.veilPreferencesStore.data.map { prefs ->
+        val storedHash = prefs[Keys.PASSKEY_HASH]?.takeIf { it.isNotBlank() }
+            ?: prefs[Keys.LOCAL_PASSKEY_LEGACY]?.takeIf { it.isNotBlank() }
+            ?: ""
         UserPreferences(
-            selectedResolverId = prefs[Keys.SELECTED_RESOLVER_ID] ?: "cloudflare",
+            selectedResolverId = prefs[Keys.SELECTED_RESOLVER_ID] ?: "adguard",
             customDohUrl = prefs[Keys.CUSTOM_DOH_URL] ?: "",
             blockAds = prefs[Keys.BLOCK_ADS] ?: true,
             blockTrackers = prefs[Keys.BLOCK_TRACKERS] ?: true,
@@ -51,7 +56,8 @@ class PreferencesRepository(private val context: Context) {
             maskIpByDefault = prefs[Keys.MASK_IP_BY_DEFAULT] ?: true,
             oledBlackMode = prefs[Keys.OLED_BLACK_MODE] ?: false,
             ecoBatteryMode = prefs[Keys.ECO_BATTERY_MODE] ?: true,
-            localPasskey = prefs[Keys.LOCAL_PASSKEY] ?: "",
+            passkeyHash = storedHash,
+            vaultAccountId = prefs[Keys.VAULT_ACCOUNT_ID] ?: "",
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             customBlocklist = prefs[Keys.CUSTOM_BLOCKLIST] ?: emptySet(),
             customAllowlist = prefs[Keys.CUSTOM_ALLOWLIST] ?: emptySet(),
@@ -108,16 +114,20 @@ class PreferencesRepository(private val context: Context) {
         context.veilPreferencesStore.edit { it[Keys.ECO_BATTERY_MODE] = enabled }
     }
 
-    suspend fun setLocalPasskey(passkey: String) {
+    suspend fun saveLocalVaultCredentials(passkeyHash: String, accountId: String) {
         context.veilPreferencesStore.edit {
-            it[Keys.LOCAL_PASSKEY] = passkey.trim()
+            it[Keys.PASSKEY_HASH] = passkeyHash
+            it[Keys.VAULT_ACCOUNT_ID] = accountId
             it[Keys.ONBOARDING_COMPLETED] = true
+            it.remove(Keys.LOCAL_PASSKEY_LEGACY)
         }
     }
 
-    suspend fun clearLocalPasskey() {
+    suspend fun clearLocalVaultCredentials() {
         context.veilPreferencesStore.edit {
-            it[Keys.LOCAL_PASSKEY] = ""
+            it.remove(Keys.PASSKEY_HASH)
+            it.remove(Keys.LOCAL_PASSKEY_LEGACY)
+            it.remove(Keys.VAULT_ACCOUNT_ID)
             it[Keys.ONBOARDING_COMPLETED] = false
         }
     }

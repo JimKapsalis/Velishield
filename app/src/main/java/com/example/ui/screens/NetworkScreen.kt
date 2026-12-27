@@ -23,14 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Router
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +55,7 @@ import com.example.ui.components.GlassShimmerBlock
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.components.VeilCard
+import com.example.ui.components.VeilIcons
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.EmeraldPrimary
@@ -125,7 +118,7 @@ fun NetworkScreen(
                                 color = CyanAccent,
                             )
                         } else {
-                            Icon(Icons.Rounded.Speed, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
+                            Icon(VeilIcons.Speed, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
                         }
                         Spacer(Modifier.width(6.dp))
                         Text("Ping", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
@@ -158,7 +151,7 @@ fun NetworkScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Rounded.Dns, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(20.dp))
+                        Icon(VeilIcons.Dns, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(20.dp))
                         Text(
                             text = "Custom DoH Endpoint",
                             style = MaterialTheme.typography.titleMedium,
@@ -216,7 +209,7 @@ fun NetworkScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.Info, contentDescription = null, tint = AmberWarning, modifier = Modifier.size(20.dp))
+                    Icon(VeilIcons.Info, contentDescription = null, tint = AmberWarning, modifier = Modifier.size(20.dp))
                     Text(
                         text = "Full IP-Masking Relay Mode",
                         style = MaterialTheme.typography.titleMedium,
@@ -243,7 +236,7 @@ fun NetworkScreen(
                             .height(48.dp)
                             .testTag("toggle_wireguard_editor"),
                     ) {
-                        Icon(Icons.Rounded.VpnKey, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
+                        Icon(VeilIcons.VpnKey, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("WG Profile", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
                     }
@@ -260,7 +253,7 @@ fun NetworkScreen(
                             .height(48.dp)
                             .testTag("open_system_vpn_settings"),
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
+                        Icon(VeilIcons.OpenInNew, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("OS VPN", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
                     }
@@ -323,7 +316,7 @@ fun NetworkScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Icon(Icons.Rounded.Router, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(16.dp))
+                                    Icon(VeilIcons.Router, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(16.dp))
                                     Text("Parsed WireGuard Peer (RAM)", style = MonoSmall, color = EmeraldPrimary)
                                 }
                                 TextButton(onClick = onClearWireGuard) {
@@ -392,7 +385,7 @@ private fun ResolverCard(
                 ) {
                     if (selected) {
                         Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
+                            imageVector = VeilIcons.CheckCircle,
                             contentDescription = "Selected",
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(16.dp),

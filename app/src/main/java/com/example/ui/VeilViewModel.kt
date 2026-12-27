@@ -2,17 +2,21 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BuiltInResolvers
 import com.example.data.DomainCheckResult
 import com.example.data.EmailBreachReport
+import com.example.data.EncryptionProof
 import com.example.data.NetworkExposure
 import com.example.data.PasswordLeakResult
 import com.example.data.PreferencesRepository
 import com.example.data.UiAsyncState
 import com.example.data.UserPreferences
+import com.example.data.VaultCrypto
 import com.example.data.VpnRuntimeSnapshot
 import com.example.data.VpnStatus
 import com.example.data.WireGuardProfile
@@ -20,6 +24,7 @@ import com.example.network.PrivacyNetworkClient
 import com.example.vpn.AdBlockEngine
 import com.example.vpn.VeilVpnService
 import com.example.vpn.VpnStateHolder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,16 +34,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class VeilViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefsRepo = PreferencesRepository(application)
     private val networkClient = PrivacyNetworkClient()
 
+    private val _isPrefsLoaded = MutableStateFlow(false)
+    val isPrefsLoaded: StateFlow<Boolean> = _isPrefsLoaded.asStateFlow()
+
     val preferences: StateFlow<UserPreferences> = prefsRepo.preferencesFlow
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
+            started = SharingStarted.Eagerly,
             initialValue = UserPreferences(),
         )
 
@@ -46,6 +55,9 @@ class VeilViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _exposureState = MutableStateFlow<UiAsyncState<NetworkExposure>>(UiAsyncState.Idle)
     val exposureState: StateFlow<UiAsyncState<NetworkExposure>> = _exposureState.asStateFlow()
+
+    private val _encryptionProofState = MutableStateFlow<UiAsyncState<EncryptionProof>>(UiAsyncState.Idle)
+    val encryptionProofState: StateFlow<UiAsyncState<EncryptionProof>> = _encryptionProofState.asStateFlow()
 
     private val _ipMasked = MutableStateFlow(true)
     val ipMasked: StateFlow<Boolean> = _ipMasked.asStateFlow()
@@ -76,9 +88,12 @@ class VeilViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            preferences.collect { prefs ->
+            prefsRepo.preferencesFlow.collect { prefs ->
                 AdBlockEngine.updateFromPreferences(prefs)
                 _ipMasked.value = prefs.maskIpByDefault
+                if (!_isPrefsLoaded.value) {
+                    _isPrefsLoaded.value = true
+                }
             }
         }
     }
@@ -107,6 +122,49 @@ class VeilViewModel(application: Application) : AndroidViewModel(application) {
                 onSuccess = { UiAsyncState.Success(it) },
                 onFailure = { UiAsyncState.Error(it.message ?: "Inspection failed") },
             )
+        }
+    }
+
+    fun verifyEncryptionProof() {
+        viewModelScope.launch {
+            _encryptionProofState.value = UiAsyncState.Loading
+            val prefs = preferences.value
+            val snap = vpnState.value
+            val (resolverName, dohUrl) = if (prefs.selectedResolverId == "custom" && prefs.customDohUrl.startsWith("https://")) {
+                "Custom DoH" to prefs.customDohUrl.trim()
+            } else {
+                val builtIn = BuiltInResolvers.find { it.id == prefs.selectedResolverId } ?: BuiltInResolvers.first()
+                builtIn.name to builtIn.dohUrl
+            }
+            val osVpnActive = isOsVpnTransportActive()
+            val result = networkClient.verifyEncryptionProof(
+                dohUrl = dohUrl,
+                resolverName = resolverName,
+                vpnActive = snap.status == VpnStatus.CONNECTED,
+                osVpnTransportDetected = osVpnActive,
+                plaintextDnsLeaks = snap.fallbackUdpQueries,
+                encryptedDnsQueries = snap.encryptedQueries,
+            )
+            _encryptionProofState.value = result.fold(
+                onSuccess = { UiAsyncState.Success(it) },
+                onFailure = { UiAsyncState.Error(it.message ?: "Verification failed") },
+            )
+        }
+    }
+
+    private fun isOsVpnTransportActive(): Boolean {
+        return try {
+            val cm = getApplication<Application>().getSystemService(ConnectivityManager::class.java)
+                ?: return false
+            val activeNet = cm.activeNetwork
+            val activeCaps = if (activeNet != null) cm.getNetworkCapabilities(activeNet) else null
+            if (activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return true
+            @Suppress("DEPRECATION")
+            cm.allNetworks.any { net ->
+                cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            }
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -195,10 +253,33 @@ class VeilViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepo.setEcoBatteryMode(enabled) }
     }
 
-    fun setLocalPasskey(passkey: String) {
+    fun createLocalVault(passkey: String, accountId: String, onDone: () -> Unit) {
         viewModelScope.launch {
-            prefsRepo.setLocalPasskey(passkey)
-            _statusBanner.value = "Local security passkey created & stored securely"
+            val hashed = withContext(Dispatchers.Default) {
+                VaultCrypto.hashPasskey(passkey)
+            }
+            prefsRepo.saveLocalVaultCredentials(hashed, accountId)
+            _statusBanner.value = "Local account $accountId created & stored securely on-device"
+            onDone()
+        }
+    }
+
+    fun verifyLocalPasskey(candidate: String, onResult: (Boolean) -> Unit) {
+        val stored = preferences.value.passkeyHash
+        val existingAccountId = preferences.value.vaultAccountId
+        viewModelScope.launch {
+            val matched = withContext(Dispatchers.Default) {
+                VaultCrypto.verifyPasskey(candidate, stored)
+            }
+            // Transparently upgrade any legacy v1.0 plaintext passkey to salted PBKDF2 hash
+            if (matched && !stored.startsWith("pbkdf2:")) {
+                val upgradedHash = withContext(Dispatchers.Default) {
+                    VaultCrypto.hashPasskey(candidate)
+                }
+                val id = existingAccountId.ifBlank { VaultCrypto.generateVaultAccountId() }
+                prefsRepo.saveLocalVaultCredentials(upgradedHash, id)
+            }
+            onResult(matched)
         }
     }
 
@@ -356,7 +437,7 @@ class VeilViewModel(application: Application) : AndroidViewModel(application) {
         _parsedWireGuard.value = parsed
         viewModelScope.launch {
             prefsRepo.saveWireGuardSummary("Peer: ${parsed.peerEndpoint} · DNS: ${parsed.dnsServers}")
-            _statusBanner.value = "WireGuard profile parsed locally in RAM (private key never saved)"
+            _statusBanner.value = "WireGuard profile parsed locally (private key never saved)"
         }
     }
 
@@ -370,13 +451,14 @@ class VeilViewModel(application: Application) : AndroidViewModel(application) {
     fun purgeSessionOnly() {
         VpnStateHolder.purgeRamCounters()
         _exposureState.value = UiAsyncState.Idle
+        _encryptionProofState.value = UiAsyncState.Idle
         _emailScanState.value = UiAsyncState.Idle
         _watchedReports.value = emptyMap()
         _passwordCheckState.value = UiAsyncState.Idle
         _domainTestResult.value = null
         _resolverLatencies.value = emptyMap()
         _parsedWireGuard.value = null
-        _statusBanner.value = "RAM session data purged (0 bytes on disk)"
+        _statusBanner.value = "Session data purged (0 bytes on disk)"
     }
 
     fun currentHeapMb(): Int {
@@ -386,10 +468,11 @@ class VeilViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun fullFactoryReset() {
+        stopVpn()
         purgeSessionOnly()
         viewModelScope.launch {
             prefsRepo.resetAll()
-            _statusBanner.value = "All local settings and watchlists wiped"
+            _statusBanner.value = "All local settings, account code & watchlists wiped"
         }
     }
 

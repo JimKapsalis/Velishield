@@ -38,10 +38,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GppGood
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -688,9 +684,9 @@ fun PowerShieldButton(
                 ) {
                     Icon(
                         imageVector = when (state) {
-                            VpnStatus.CONNECTED -> Icons.Rounded.GppGood
-                            VpnStatus.CONNECTING -> Icons.Rounded.Sync
-                            else -> Icons.Rounded.PowerSettingsNew
+                            VpnStatus.CONNECTED -> VeilIcons.GppGood
+                            VpnStatus.CONNECTING -> VeilIcons.Sync
+                            else -> VeilIcons.PowerSettingsNew
                         },
                         contentDescription = null,
                         tint = if (state == VpnStatus.CONNECTED) EmeraldPrimary else if (state == VpnStatus.CONNECTING) CyanAccent else TextPrimary,
