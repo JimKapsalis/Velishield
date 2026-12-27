@@ -51,7 +51,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.AppUpdateInfo
+import com.example.data.UiAsyncState
 import com.example.data.UserPreferences
+import com.example.ui.components.AppUpdaterCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.components.ToggleRow
@@ -73,6 +76,7 @@ fun PrivacyScreen(
     prefs: UserPreferences,
     heapUsageMb: Int,
     dnsCacheEntries: Int,
+    updateState: UiAsyncState<AppUpdateInfo>,
     onToggleStrictDoh: (Boolean) -> Unit,
     onToggleIpv6Guard: (Boolean) -> Unit,
     onToggleMaskIp: (Boolean) -> Unit,
@@ -80,6 +84,7 @@ fun PrivacyScreen(
     onToggleEcoMode: (Boolean) -> Unit,
     onAddExcludedPackage: (String) -> Unit,
     onRemoveExcludedPackage: (String) -> Unit,
+    onCheckForUpdate: (String) -> Unit,
     onLockVault: () -> Unit,
     onPurgeRam: () -> Unit,
     onFactoryReset: () -> Unit,
@@ -417,6 +422,13 @@ fun PrivacyScreen(
                     }
                 }
             }
+
+            // In-App GitHub Releases Updater
+            AppUpdaterCard(
+                savedRepoSlug = prefs.updateRepoSlug,
+                updateState = updateState,
+                onCheckForUpdate = onCheckForUpdate,
+            )
 
             // Panic Purge & Reset
             VeilCard(borderColor = CoralAlert.copy(alpha = 0.3f)) {

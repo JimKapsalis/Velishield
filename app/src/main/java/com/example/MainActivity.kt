@@ -143,6 +143,9 @@ private fun VeilShieldApp(viewModel: VeilViewModel = viewModel()) {
     val emailScanState by viewModel.emailScanState.collectAsStateWithLifecycle()
     val watchedReports by viewModel.watchedReports.collectAsStateWithLifecycle()
     val passwordCheckState by viewModel.passwordCheckState.collectAsStateWithLifecycle()
+    val siteAuditState by viewModel.siteAuditState.collectAsStateWithLifecycle()
+    val deviceSecurityReport by viewModel.deviceSecurityReport.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val parsedWireGuard by viewModel.parsedWireGuard.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
 
@@ -373,9 +376,14 @@ private fun VeilShieldApp(viewModel: VeilViewModel = viewModel()) {
                                         )
                                         VeilDestination.LEAKS -> LeaksScreen(
                                             prefs = prefs,
+                                            vpnConnected = vpnState.status == VpnStatus.CONNECTED,
+                                            deviceSecurityReport = deviceSecurityReport,
                                             emailScanState = emailScanState,
                                             watchedReports = watchedReports,
                                             passwordCheckState = passwordCheckState,
+                                            siteAuditState = siteAuditState,
+                                            onScanDevice = viewModel::scanDeviceSecurity,
+                                            onEnableShield = handleToggleVpn,
                                             onScanEmail = viewModel::scanEmail,
                                             onWatchEmail = viewModel::watchEmail,
                                             onRemoveWatchedEmail = viewModel::removeWatchedEmail,
@@ -383,6 +391,8 @@ private fun VeilShieldApp(viewModel: VeilViewModel = viewModel()) {
                                             onClearWatched = viewModel::clearWatchedEmails,
                                             onCheckPassword = viewModel::checkPasswordLeak,
                                             onClearPasswordCheck = viewModel::clearPasswordCheck,
+                                            onAuditSite = viewModel::auditSite,
+                                            onClearSiteAudit = viewModel::clearSiteAudit,
                                         )
                                         VeilDestination.NETWORK -> NetworkScreen(
                                             prefs = prefs,
@@ -399,6 +409,7 @@ private fun VeilShieldApp(viewModel: VeilViewModel = viewModel()) {
                                             prefs = prefs,
                                             heapUsageMb = heapUsageMb,
                                             dnsCacheEntries = vpnState.cacheSize,
+                                            updateState = updateState,
                                             onToggleStrictDoh = viewModel::setStrictDohOnly,
                                             onToggleIpv6Guard = viewModel::setIpv6LeakGuard,
                                             onToggleMaskIp = viewModel::setMaskIpByDefault,
@@ -406,6 +417,7 @@ private fun VeilShieldApp(viewModel: VeilViewModel = viewModel()) {
                                             onToggleEcoMode = viewModel::setEcoBatteryMode,
                                             onAddExcludedPackage = viewModel::addExcludedPackage,
                                             onRemoveExcludedPackage = viewModel::removeExcludedPackage,
+                                            onCheckForUpdate = viewModel::checkForAppUpdate,
                                             onLockVault = { isManuallyLocked = true },
                                             onPurgeRam = viewModel::purgeSessionOnly,
                                             onFactoryReset = {

@@ -100,11 +100,11 @@ fun BlockerScreen(
             Spacer(Modifier.height(10.dp))
 
             SectionHeader(
-                title = "Ad & Tracker Shield",
-                subtitle = "${AdBlockEngine.totalBuiltInRules} rules · IPv4/IPv6 DNS sinkhole (0.0.0.0 / ::)",
+                title = "Strict Ad & Tracker Shield",
+                subtitle = "${AdBlockEngine.totalBuiltInRules} strict rules · Heuristics · CNAME uncloaking · DoH-bypass guard",
                 trailing = {
                     StatusPill(
-                        label = "${vpnState.blockRatioPercent}% blocked",
+                        label = "STRICT · ${vpnState.blockRatioPercent}%",
                         accentColor = EmeraldPrimary,
                     )
                 },

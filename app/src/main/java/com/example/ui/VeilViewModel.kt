@@ -7,20 +7,27 @@ import android.net.NetworkCapabilities
 import android.net.VpnService
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
+import com.example.data.AppUpdateInfo
 import com.example.data.BuiltInResolvers
+import com.example.data.DeviceSecurityReport
 import com.example.data.DomainCheckResult
 import com.example.data.EmailBreachReport
 import com.example.data.EncryptionProof
 import com.example.data.NetworkExposure
 import com.example.data.PasswordLeakResult
 import com.example.data.PreferencesRepository
+import com.example.data.SiteSecurityReport
 import com.example.data.UiAsyncState
 import com.example.data.UserPreferences
 import com.example.data.VaultCrypto
 import com.example.data.VpnRuntimeSnapshot
 import com.example.data.VpnStatus
 import com.example.data.WireGuardProfile
+import com.example.network.AppUpdateChecker
+import com.example.network.DeviceSecurityAuditor
 import com.example.network.PrivacyNetworkClient
+import com.example.network.SiteSecurityAuditor
 import com.example.vpn.AdBlockEngine
 import com.example.vpn.VeilVpnService
 import com.example.vpn.VpnStateHolder
@@ -40,6 +47,9 @@ class VeilViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefsRepo = PreferencesRepository(application)
     private val networkClient = PrivacyNetworkClient()
+    private val siteAuditor = SiteSecurityAuditor()
+    private val deviceAuditor = DeviceSecurityAuditor()
+    private val updateChecker = AppUpdateChecker()
 
     private val _isPrefsLoaded = MutableStateFlow(false)
     val isPrefsLoaded: StateFlow<Boolean> = _isPrefsLoaded.asStateFlow()
@@ -79,6 +89,15 @@ class VeilViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _passwordCheckState = MutableStateFlow<UiAsyncState<PasswordLeakResult>>(UiAsyncState.Idle)
     val passwordCheckState: StateFlow<UiAsyncState<PasswordLeakResult>> = _passwordCheckState.asStateFlow()
+
+    private val _siteAuditState = MutableStateFlow<UiAsyncState<SiteSecurityReport>>(UiAsyncState.Idle)
+    val siteAuditState: StateFlow<UiAsyncState<SiteSecurityReport>> = _siteAuditState.asStateFlow()
+
+    private val _deviceSecurityReport = MutableStateFlow<DeviceSecurityReport?>(null)
+    val deviceSecurityReport: StateFlow<DeviceSecurityReport?> = _deviceSecurityReport.asStateFlow()
+
+    private val _updateState = MutableStateFlow<UiAsyncState<AppUpdateInfo>>(UiAsyncState.Idle)
+    val updateState: StateFlow<UiAsyncState<AppUpdateInfo>> = _updateState.asStateFlow()
 
     private val _parsedWireGuard = MutableStateFlow<WireGuardProfile?>(null)
     val parsedWireGuard: StateFlow<WireGuardProfile?> = _parsedWireGuard.asStateFlow()
@@ -428,6 +447,59 @@ class VeilViewModel(application: Application) : AndroidViewModel(application) {
         _passwordCheckState.value = UiAsyncState.Idle
     }
 
+    fun auditSite(rawInput: String) {
+        viewModelScope.launch {
+            _siteAuditState.value = UiAsyncState.Loading
+            val result = siteAuditor.auditSite(rawInput)
+            _siteAuditState.value = result.fold(
+                onSuccess = { UiAsyncState.Success(it) },
+                onFailure = { UiAsyncState.Error(it.message ?: "Website security audit failed") },
+            )
+        }
+    }
+
+    fun clearSiteAudit() {
+        _siteAuditState.value = UiAsyncState.Idle
+    }
+
+    fun scanDeviceSecurity() {
+        viewModelScope.launch {
+            val report = withContext(Dispatchers.Default) {
+                deviceAuditor.auditDevice(
+                    context = getApplication(),
+                    veilVpnActive = vpnState.value.status == VpnStatus.CONNECTED,
+                    hasLocalVaultPasskey = preferences.value.passkeyHash.isNotBlank(),
+                )
+            }
+            _deviceSecurityReport.value = report
+        }
+    }
+
+    fun checkForAppUpdate(rawRepoInput: String) {
+        val effectiveInput = rawRepoInput.trim().ifBlank { preferences.value.updateRepoSlug }
+        val normalized = AppUpdateChecker.normalizeRepoSlug(effectiveInput)
+        if (normalized == null) {
+            _updateState.value = UiAsyncState.Error(
+                "Enter your GitHub repo (e.g. username/VeilShield) to check for releases."
+            )
+            return
+        }
+        viewModelScope.launch {
+            prefsRepo.setUpdateRepoSlug(normalized)
+            _updateState.value = UiAsyncState.Loading
+            val result = updateChecker.checkForUpdate(normalized, BuildConfig.VERSION_NAME)
+            _updateState.value = result.fold(
+                onSuccess = { info ->
+                    if (info.isUpdateAvailable) {
+                        _statusBanner.value = "Update v${info.latestVersion} available on GitHub"
+                    }
+                    UiAsyncState.Success(info)
+                },
+                onFailure = { UiAsyncState.Error(it.message ?: "Update check failed") },
+            )
+        }
+    }
+
     fun parseAndStoreWireGuard(rawConfig: String) {
         val parsed = PrivacyNetworkClient.parseWireGuardConfig(rawConfig)
         if (parsed == null) {
@@ -455,6 +527,9 @@ class VeilViewModel(application: Application) : AndroidViewModel(application) {
         _emailScanState.value = UiAsyncState.Idle
         _watchedReports.value = emptyMap()
         _passwordCheckState.value = UiAsyncState.Idle
+        _siteAuditState.value = UiAsyncState.Idle
+        _deviceSecurityReport.value = null
+        _updateState.value = UiAsyncState.Idle
         _domainTestResult.value = null
         _resolverLatencies.value = emptyMap()
         _parsedWireGuard.value = null

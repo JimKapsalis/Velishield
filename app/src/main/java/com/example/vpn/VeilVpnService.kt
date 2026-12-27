@@ -463,11 +463,11 @@ class VeilVpnService : VpnService() {
     ): Pair<ByteArray?, Boolean> {
         val dohCandidates = buildList {
             add(primaryDohUrl)
+            if (primaryDohUrl != "https://dns.quad9.net/dns-query") {
+                add("https://dns.quad9.net/dns-query")
+            }
             if (primaryDohUrl != "https://1.1.1.1/dns-query" && primaryDohUrl != "https://cloudflare-dns.com/dns-query") {
                 add("https://1.1.1.1/dns-query")
-            }
-            if (primaryDohUrl != "https://dns.google/dns-query") {
-                add("https://dns.google/dns-query")
             }
         }
 

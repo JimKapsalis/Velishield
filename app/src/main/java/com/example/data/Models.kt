@@ -177,6 +177,7 @@ data class UserPreferences(
     val excludedPackages: Set<String> = emptySet(),
     val watchedEmails: Set<String> = emptySet(),
     val wireGuardConfigSummary: String = "",
+    val updateRepoSlug: String = "",
 )
 
 data class BreachDetail(
@@ -218,6 +219,125 @@ data class WireGuardProfile(
     val hasPrivateKey: Boolean,
     val hasPeerPublicKey: Boolean,
 )
+
+enum class SiteAuditSeverity(val label: String, val sortOrder: Int) {
+    HIGH("High Risk", 0),
+    MEDIUM("Medium", 1),
+    LOW("Hardening", 2),
+    PASS("Protected", 3),
+}
+
+data class SiteAuditFinding(
+    val id: String,
+    val title: String,
+    val category: String,
+    val severity: SiteAuditSeverity,
+    val attackVector: String,
+    val observedValue: String,
+    val remediation: String,
+    val recommendedConfig: String = "",
+)
+
+data class SiteSecurityReport(
+    val targetHost: String,
+    val finalUrl: String,
+    val httpStatusCode: Int,
+    val score: Int,
+    val grade: String,
+    val riskSummary: String,
+    val httpsSupported: Boolean,
+    val redirectsHttpToHttps: Boolean,
+    val tlsVersion: String,
+    val cipherSuite: String,
+    val httpProtocol: String,
+    val certIssuer: String,
+    val certDaysRemaining: Long?,
+    val dnssecValidated: Boolean,
+    val findings: List<SiteAuditFinding>,
+    val latencyMs: Long,
+    val checkedAtMillis: Long = System.currentTimeMillis(),
+) {
+    val highCount: Int get() = findings.count { it.severity == SiteAuditSeverity.HIGH }
+    val mediumCount: Int get() = findings.count { it.severity == SiteAuditSeverity.MEDIUM }
+    val lowCount: Int get() = findings.count { it.severity == SiteAuditSeverity.LOW }
+    val passCount: Int get() = findings.count { it.severity == SiteAuditSeverity.PASS }
+}
+
+data class AppUpdateInfo(
+    val repoSlug: String,
+    val currentVersion: String,
+    val latestVersion: String,
+    val isUpdateAvailable: Boolean,
+    val releaseTitle: String,
+    val releaseNotes: String,
+    val publishedDate: String,
+    val releasePageUrl: String,
+    val apkDownloadUrl: String?,
+    val apkAssetName: String?,
+    val apkSizeBytes: Long?,
+    val checkedAtMillis: Long = System.currentTimeMillis(),
+)
+
+enum class DeviceCheckStatus(val label: String, val sortOrder: Int) {
+    CRITICAL("Critical", 0),
+    WARNING("Caution", 1),
+    SAFE("Protected", 2),
+}
+
+enum class DeviceFixAction {
+    NONE,
+    ENABLE_VPN,
+    OPEN_SECURITY_SETTINGS,
+    OPEN_WIFI_SETTINGS,
+    OPEN_DEV_SETTINGS,
+    OPEN_PRIVATE_DNS_SETTINGS,
+}
+
+data class DeviceCheckItem(
+    val id: String,
+    val title: String,
+    val category: String,
+    val status: DeviceCheckStatus,
+    val currentValue: String,
+    val riskDetails: String,
+    val recommendation: String,
+    val fixSteps: List<String> = emptyList(),
+    val fixAction: DeviceFixAction = DeviceFixAction.NONE,
+)
+
+data class WifiSecuritySnapshot(
+    val transportType: String,
+    val isWifi: Boolean,
+    val isConnected: Boolean,
+    val safetyVerdict: String,
+    val safetyStatus: DeviceCheckStatus,
+    val wifiSecurityLabel: String,
+    val hasCaptivePortal: Boolean,
+    val isValidated: Boolean,
+    val proxyDetected: String?,
+    val vpnProtected: Boolean,
+    val privateDnsActive: Boolean,
+    val privateDnsHost: String?,
+    val dnsServers: List<String>,
+    val metered: Boolean,
+    val summary: String,
+)
+
+data class DeviceSecurityReport(
+    val score: Int,
+    val grade: String,
+    val summary: String,
+    val androidVersion: String,
+    val securityPatchDate: String,
+    val deviceModel: String,
+    val wifi: WifiSecuritySnapshot,
+    val checks: List<DeviceCheckItem>,
+    val scannedAtMillis: Long = System.currentTimeMillis(),
+) {
+    val criticalCount: Int get() = checks.count { it.status == DeviceCheckStatus.CRITICAL }
+    val warningCount: Int get() = checks.count { it.status == DeviceCheckStatus.WARNING }
+    val safeCount: Int get() = checks.count { it.status == DeviceCheckStatus.SAFE }
+}
 
 sealed interface UiAsyncState<out T> {
     data object Idle : UiAsyncState<Nothing>

@@ -6,9 +6,11 @@ import com.example.data.UserPreferences
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * High-coverage, zero-log on-device DNS filtering engine combining:
- * 1. Curated root-domain suffix lists (320+ mobile, web, game SDK, YouTube, social, OEM & pop-up networks)
- * 2. Zero-false-positive heuristic subdomain/label matching (catches unknown ads.*, adserver.*, telemetry.*, etc.)
+ * Strict, zero-log on-device DNS filtering engine combining:
+ * 1. Curated root-domain suffix lists (450+ mobile, web, game SDK, YouTube, anti-adblock,
+ *    consent-wall, social, OEM, pop-under, and browser DoH-bypass canary domains)
+ * 2. Strict heuristic subdomain/token matching (catches unknown ads.*, ad-*, *-ads, prebid.*,
+ *    rtb.*, pixel.*, tracker.*, telemetry.*, metrics.*, sessionreplay.*, fingerprint.*, etc.)
  * 3. First-party CNAME-cloaking inspection for upstream DNS responses
  * 4. Custom allowlist (highest precedence) & custom denylist overrides
  *
@@ -28,13 +30,16 @@ object AdBlockEngine {
     private val configRef = AtomicReference(ActiveConfig())
 
     /**
-     * Legitimate domains whose short prefixes (like `ad.nl`) must never be caught by heuristics.
+     * Legitimate domains whose short prefixes or words must never be caught by strict heuristics.
      */
     private val heuristicSafeDomains: Set<String> = setOf(
         "ad.nl",
         "ad.jp",
         "ads.gov",
         "analytics.gov",
+        "adobe.com",
+        "addons.mozilla.org",
+        "admin.google.com",
     )
 
     /**
@@ -67,9 +72,23 @@ object AdBlockEngine {
         "2mdn.net",
         "jnn-pa.googleapis.com",
         "googleadservices.com",
+        "googletraveladservices.com",
+        "afs.googlesyndication.com",
+        "pagead.l.google.com",
     )
 
-    val adDomains: Set<String> = youtubeAdDomains + setOf(
+    /**
+     * Browser/OS DoH-bypass canaries & Private Relay endpoints blocked in strict mode so apps
+     * route DNS through VeilShield's local encrypted sinkhole instead of silently bypassing ad blocking.
+     */
+    val dohBypassCanaryDomains: Set<String> = setOf(
+        "use-application-dns.net",
+        "canary.doh.mozilla.net",
+        "mask.icloud.com",
+        "mask-h2.icloud.com",
+    )
+
+    val adDomains: Set<String> = youtubeAdDomains + dohBypassCanaryDomains + setOf(
         // Google / Display / Exchange Core
         "doubleclick.net",
         "googlesyndication.com",
@@ -79,9 +98,22 @@ object AdBlockEngine {
         "mads.amazon-adsystem.com",
         "aax.amazon-adsystem.com",
         "aax-us-east.amazon-adsystem.com",
+        "aps.amazon.com",
+        "advertising.amazon.com",
         "adnxs.com",
         "advertising.com",
-        // Mobile In-App & Game Ad SDKs
+        // Anti-Adblock & Ad-Recovery Bypass Scripts
+        "blockthrough.com",
+        "btloader.com",
+        "getadmiral.com",
+        "admiral.com",
+        "pagefair.com",
+        "pagefair.net",
+        "adrecover.com",
+        "adpushup.com",
+        "acceptableads.com",
+        "eyeo.com",
+        // Mobile In-App, Rewarded Video & Game Ad SDKs
         "applovin.com",
         "applvn.com",
         "unityads.unity3d.com",
@@ -117,6 +149,7 @@ object AdBlockEngine {
         "startappexchange.com",
         "bidmachine.io",
         "appodeal.com",
+        "appnext.com",
         "pubnative.net",
         "verve.com",
         "ogury.co",
@@ -126,21 +159,29 @@ object AdBlockEngine {
         "kidoz.net",
         "yodo1.com",
         "bigosg.com",
+        "heyzap.com",
+        "pollfish.com",
+        "offertoro.com",
+        "adgate.media",
+        "ayetstudios.com",
+        "tapresearch.com",
         "ads.yandex.ru",
         "an.yandex.ru",
         "ad.mail.ru",
         "target.my.com",
-        // Native, Web, Programmatic & Video Ad Networks
+        // Native, Web, Header Bidding (Prebid/RTB/DSP/SSP) & Video Ad Networks
         "taboola.com",
         "trc.taboola.com",
         "cdn.taboola.com",
         "outbrain.com",
+        "outbrainimg.com",
         "widgets.outbrain.com",
         "criteo.com",
         "criteo.net",
         "pubmatic.com",
         "rubiconproject.com",
         "openx.net",
+        "openx.com",
         "casalemedia.com",
         "indexww.com",
         "media.net",
@@ -150,11 +191,17 @@ object AdBlockEngine {
         "dianomi.com",
         "adroll.com",
         "adsrvr.org",
+        "thetradedesk.com",
         "serving-sys.com",
         "smartadserver.com",
+        "sascdn.com",
         "equativ.com",
         "yieldmo.com",
+        "yieldlab.net",
+        "yieldlove.com",
         "bidswitch.net",
+        "bidr.io",
+        "bidgear.com",
         "sharethrough.com",
         "triplelift.com",
         "33across.com",
@@ -174,6 +221,7 @@ object AdBlockEngine {
         "adform.net",
         "turn.com",
         "mathtag.com",
+        "mediamath.com",
         "contextweb.com",
         "sonobi.com",
         "kargo.com",
@@ -189,6 +237,7 @@ object AdBlockEngine {
         "playwire.com",
         "venatusmedia.com",
         "buysellads.com",
+        "buysellads.net",
         "carbonads.net",
         "undertone.com",
         "conversantmedia.com",
@@ -202,6 +251,68 @@ object AdBlockEngine {
         "adblade.com",
         "skimresources.com",
         "viglink.com",
+        "rtbhouse.com",
+        "seedtag.com",
+        "sekindo.com",
+        "simpli.fi",
+        "sitescout.com",
+        "smartclip.net",
+        "smilewanted.com",
+        "stackadapt.com",
+        "stickyadstv.com",
+        "streamrail.com",
+        "theadex.com",
+        "tidaltv.com",
+        "tremorhub.com",
+        "tribalfusion.com",
+        "trustx.org",
+        "tubemogul.com",
+        "unrulymedia.com",
+        "vertamedia.com",
+        "videoamp.com",
+        "vidoomy.com",
+        "viewdeos.com",
+        "visx.net",
+        "vlitag.com",
+        "w55c.net",
+        "zemanta.com",
+        "adgear.com",
+        "admixer.net",
+        "adnuntius.com",
+        "adsupply.com",
+        "adtrue.com",
+        "adupta.com",
+        "a-mo.net",
+        "bttrack.com",
+        "connectad.io",
+        "crsspxl.com",
+        "dmxleo.com",
+        "dtscout.com",
+        "emxdgt.com",
+        "flashtalking.com",
+        "htlbid.com",
+        "innovid.com",
+        "ipredictive.com",
+        "lkqd.net",
+        "marfeel.com",
+        "mfadsrvr.com",
+        "mlnadvertising.com",
+        "mookie1.com",
+        "nativo.com",
+        "onetag-sys.com",
+        "pixfuture.com",
+        "postrelease.com",
+        "pro-market.net",
+        "rfihub.com",
+        "richaudience.com",
+        "serverbid.com",
+        // Ad Verification & Viewability Trackers
+        "adsafeprotected.com",
+        "iasds01.com",
+        "doubleverify.com",
+        "moatads.com",
+        "integralads.com",
+        "confiant-integrations.net",
         // Pop-Ups, Pop-Unders, Push Ads & Aggressive Redirect Networks
         "popads.net",
         "popcash.net",
@@ -224,12 +335,17 @@ object AdBlockEngine {
         "acscdn.com",
         "alwingulla.com",
         "adskeeper.co.uk",
+        "adskeeper.com",
         "trafficstars.com",
         "plugrush.com",
         "adcash.com",
         "revrtb.com",
         "onclickmax.com",
         "yllix.com",
+        "zorosrv.com",
+        "padsdel.com",
+        "js7k.com",
+        "clicktripz.com",
         // Social, Streaming & OEM Ad Networks
         "ads.twitter.com",
         "ads-api.twitter.com",
@@ -294,15 +410,33 @@ object AdBlockEngine {
         "kochava.com",
         "singular.net",
         "braze.com",
+        "braze.eu",
         "leanplum.com",
         "localytics.com",
+        "urbanairship.com",
+        "airship.com",
+        "swrve.com",
+        "moengage.com",
+        "webengage.com",
         "hotjar.com",
         "fullstory.com",
         "mouseflow.com",
         "clarity.ms",
+        "crazyegg.com",
+        "luckyorange.com",
+        "inspectlet.com",
+        "logrocket.com",
+        "smartlook.com",
+        "uxcam.com",
+        "heap.io",
+        "heapanalytics.com",
+        "pendo.io",
+        "optimizely.com",
         "scorecardresearch.com",
+        "imrworldwide.com",
         "quantserve.com",
         "quantcast.com",
+        "quantcount.com",
         "comscore.com",
         "bluekai.com",
         "demdex.net",
@@ -310,6 +444,22 @@ object AdBlockEngine {
         "exelator.com",
         "lotame.com",
         "rlcdn.com",
+        "eyeota.net",
+        "intentiq.com",
+        "liveintent.com",
+        "narrative.io",
+        "nexac.com",
+        "npttech.com",
+        "nxtck.com",
+        "onaudience.com",
+        "owneriq.net",
+        "pippio.com",
+        "rkdms.com",
+        "semasio.net",
+        "siteimproveanalytics.com",
+        "dotmetrics.net",
+        "ml314.com",
+        "mxptint.net",
         "pixel.facebook.com",
         "connect.facebook.net",
         "analytics.facebook.com",
@@ -363,6 +513,7 @@ object AdBlockEngine {
         "bugsnag.com",
         "rollbar.com",
         "datadoghq.com",
+        "instabug.com",
         "telemetry.microsoft.com",
         "vortex.data.microsoft.com",
         "settings-win.data.microsoft.com",
@@ -414,18 +565,22 @@ object AdBlockEngine {
     private val adSubdomainLabels: Set<String> = setOf(
         "ads", "ad", "adserver", "adservice", "adserv", "adclick", "adclicks",
         "adtrack", "adsystem", "adbanner", "adbanners", "adframe", "adimg",
-        "admedia", "adtech", "adtag", "adx", "pagead", "pagead2", "pubads",
-        "popads", "popunder", "banners", "sponsor", "adserver1", "adserver2",
+        "admedia", "adtech", "adtag", "adx", "adslot", "adunit", "adengine",
+        "admanager", "adnetwork", "adexchange", "prebid", "rtb", "hb",
+        "pagead", "pagead2", "pubads", "popads", "popunder", "banners",
+        "sponsor", "sponsored", "syndication", "adserver1", "adserver2",
         "ads1", "ads2", "ads3", "ad1", "ad2",
     )
 
     private val trackerSubdomainLabels: Set<String> = setOf(
-        "tracker", "tracking", "track", "pixel", "pixels", "beacon", "beacons",
-        "analytics", "clicktrack", "clicktracker",
+        "tracker", "tracking", "track", "trk", "pixel", "pixels", "beacon",
+        "beacons", "analytics", "clicktrack", "clicktracker", "clickserve",
+        "attribution", "fingerprint", "sessionreplay", "matomo", "snowplow",
     )
 
     private val telemetrySubdomainLabels: Set<String> = setOf(
         "telemetry", "metrics", "crashlytics", "crashreport", "diagnostics",
+        "logcollector", "eventlog", "events-collector",
     )
 
     val totalBuiltInRules: Int
@@ -495,12 +650,17 @@ object AdBlockEngine {
         if (cfg.blockAds) {
             matchSuffix(domain, adDomains)?.let { rule ->
                 val isYt = rule in youtubeAdDomains
+                val isCanary = rule in dohBypassCanaryDomains
                 return DomainCheckResult(
                     domain = domain,
                     blocked = true,
                     category = BlockCategory.ADS,
                     matchedRule = rule,
-                    reason = if (isYt) "Blocked — YouTube / Google video ad ($rule)" else "Blocked — advertising network ($rule)",
+                    reason = when {
+                        isCanary -> "Blocked — strict DNS bypass prevention ($rule)"
+                        isYt -> "Blocked — YouTube / Google video ad ($rule)"
+                        else -> "Blocked — strict advertising network ($rule)"
+                    },
                     sourceLabel = classifySourceEcosystem(domain, BlockCategory.ADS),
                 )
             }
@@ -532,8 +692,8 @@ object AdBlockEngine {
             }
         }
 
-        // Universal heuristic subdomain matcher catches unknown ad/tracker/telemetry hosts across all apps & sites
-        if (domain !in heuristicSafeDomains) {
+        // Strict heuristic subdomain & token matcher catches unknown ad/tracker/telemetry hosts across all apps & sites
+        if (domain !in heuristicSafeDomains && matchSuffix(domain, heuristicSafeDomains) == null) {
             val labels = domain.split('.')
             if (labels.size >= 3) {
                 val subLabels = labels.subList(0, labels.size - 2)
@@ -543,41 +703,59 @@ object AdBlockEngine {
                             label.startsWith("adserv") ||
                             label.startsWith("pagead") ||
                             label.startsWith("adclick") ||
-                            label.startsWith("popunder")
+                            label.startsWith("popunder") ||
+                            label.startsWith("ad-") ||
+                            label.startsWith("ads-") ||
+                            label.endsWith("-ads") ||
+                            label.endsWith("-adserver") ||
+                            label.contains("doubleclick") ||
+                            label.contains("prebid")
                     }
                     if (adHit != null) {
                         return DomainCheckResult(
                             domain = domain,
                             blocked = true,
                             category = BlockCategory.ADS,
-                            matchedRule = "heuristic:$adHit.*",
-                            reason = "Blocked — ad server pattern ($adHit.*)",
+                            matchedRule = "strict:$adHit.*",
+                            reason = "Blocked — strict ad server pattern ($adHit.*)",
                             sourceLabel = classifySourceEcosystem(domain, BlockCategory.ADS),
                         )
                     }
                 }
                 if (cfg.blockTrackers) {
-                    val trackerHit = subLabels.firstOrNull { it in trackerSubdomainLabels }
+                    val trackerHit = subLabels.firstOrNull { label ->
+                        label in trackerSubdomainLabels ||
+                            label.startsWith("track-") ||
+                            label.startsWith("trk-") ||
+                            label.startsWith("pixel-") ||
+                            label.endsWith("-tracker") ||
+                            label.endsWith("-analytics")
+                    }
                     if (trackerHit != null) {
                         return DomainCheckResult(
                             domain = domain,
                             blocked = true,
                             category = BlockCategory.TRACKERS,
-                            matchedRule = "heuristic:$trackerHit.*",
-                            reason = "Blocked — tracker subdomain pattern ($trackerHit.*)",
+                            matchedRule = "strict:$trackerHit.*",
+                            reason = "Blocked — strict tracker subdomain ($trackerHit.*)",
                             sourceLabel = classifySourceEcosystem(domain, BlockCategory.TRACKERS),
                         )
                     }
                 }
                 if (cfg.blockTelemetry) {
-                    val telemetryHit = subLabels.firstOrNull { it in telemetrySubdomainLabels }
+                    val telemetryHit = subLabels.firstOrNull { label ->
+                        label in telemetrySubdomainLabels ||
+                            label.startsWith("telemetry-") ||
+                            label.startsWith("metrics-") ||
+                            label.endsWith("-telemetry")
+                    }
                     if (telemetryHit != null) {
                         return DomainCheckResult(
                             domain = domain,
                             blocked = true,
                             category = BlockCategory.TELEMETRY,
-                            matchedRule = "heuristic:$telemetryHit.*",
-                            reason = "Blocked — telemetry subdomain pattern ($telemetryHit.*)",
+                            matchedRule = "strict:$telemetryHit.*",
+                            reason = "Blocked — strict telemetry subdomain ($telemetryHit.*)",
                             sourceLabel = classifySourceEcosystem(domain, BlockCategory.TELEMETRY),
                         )
                     }
@@ -644,7 +822,7 @@ object AdBlockEngine {
                 d.contains("oppomobile") || d.contains("vivo.com") || d.contains("microsoft") ||
                 d.contains("msn.com") || d.contains("apple.com") || d.contains("icloud") ->
                 "System & OEM Telemetry"
-            d.contains("amazon-adsystem") ->
+            d.contains("amazon-adsystem") || d.contains("aps.amazon.com") ->
                 "Amazon Ads"
             category == BlockCategory.MALWARE -> "Malware & Miners"
             category == BlockCategory.CUSTOM_BLOCK -> "Custom Rules"

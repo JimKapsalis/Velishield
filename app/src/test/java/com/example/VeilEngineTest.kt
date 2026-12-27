@@ -1,10 +1,15 @@
 package com.example
 
 import com.example.data.BlockCategory
+import com.example.data.DeviceCheckStatus
 import com.example.data.PreferencesRepository
+import com.example.data.SiteAuditSeverity
 import com.example.data.UserPreferences
 import com.example.data.VaultCrypto
+import com.example.network.AppUpdateChecker
+import com.example.network.DeviceSecurityAuditor
 import com.example.network.PrivacyNetworkClient
+import com.example.network.SiteSecurityAuditor
 import com.example.vpn.AdBlockEngine
 import com.example.vpn.DnsPacketUtils
 import com.example.vpn.VpnStateHolder
@@ -222,5 +227,242 @@ class VeilEngineTest {
         assertEquals("TLS_AES_128_GCM_SHA256", VpnStateHolder.state.value.liveCipherSuite)
         assertEquals("AA:BB:CC:DD", VpnStateHolder.state.value.liveCertFingerprint)
         VpnStateHolder.purgeRamCounters()
+    }
+
+    @Test
+    fun siteSecurityAuditor_validatesHostsAndScoresVulnerabilitiesWithFixes() {
+        assertEquals("example.com", SiteSecurityAuditor.normalizeTargetHost("https://EXAMPLE.com/login?a=1"))
+        assertEquals("sub.example.co.uk", SiteSecurityAuditor.normalizeTargetHost("sub.example.co.uk"))
+        assertEquals("example.co.uk", SiteSecurityAuditor.extractApexDomain("www.example.co.uk"))
+
+        assertTrue(SiteSecurityAuditor.isDisallowedHost("localhost"))
+        assertTrue(SiteSecurityAuditor.isDisallowedHost("192.168.1.1"))
+        assertTrue(SiteSecurityAuditor.isDisallowedHost("printer.local"))
+        assertFalse(SiteSecurityAuditor.isDisallowedHost("example.com"))
+
+        val weakReport = SiteSecurityAuditor.evaluateAudit(
+            host = "weak.example.com",
+            httpsProbe = SiteSecurityAuditor.HttpsProbeResult(
+                reachable = true,
+                httpsSupported = true,
+                finalUrl = "https://weak.example.com/",
+                httpStatusCode = 200,
+                tlsVersion = "TLSv1.2",
+                cipherSuite = "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+                httpProtocol = "HTTP/1.1",
+                certIssuer = "Let's Encrypt",
+                certDaysRemaining = 60,
+                headers = mapOf("server" to "nginx/1.18.0", "x-powered-by" to "PHP/7.4"),
+                setCookies = listOf("session=abc123; Path=/"),
+                errorMessage = null,
+            ),
+            redirectsHttpToHttps = false,
+            dnsProbe = SiteSecurityAuditor.DnsHardeningProbe(
+                apexDomain = "example.com",
+                spfRecord = null,
+                dmarcRecord = null,
+                hasCaa = false,
+                dnssecValidated = false,
+            ),
+            latencyMs = 140,
+        )
+        assertTrue(weakReport.highCount >= 2) // Missing HSTS + CSP
+        assertTrue(weakReport.score < 50)
+        assertTrue(weakReport.findings.any { it.id == "csp" && it.recommendedConfig.contains("Content-Security-Policy") })
+        assertTrue(weakReport.findings.any { it.id == "hsts" && it.recommendedConfig.contains("Strict-Transport-Security") })
+        assertTrue(weakReport.findings.any { it.id == "cookies" && it.severity == SiteAuditSeverity.MEDIUM })
+
+        val strongReport = SiteSecurityAuditor.evaluateAudit(
+            host = "secure.example.com",
+            httpsProbe = SiteSecurityAuditor.HttpsProbeResult(
+                reachable = true,
+                httpsSupported = true,
+                finalUrl = "https://secure.example.com/",
+                httpStatusCode = 200,
+                tlsVersion = "TLSv1.3",
+                cipherSuite = "TLS_AES_256_GCM_SHA384",
+                httpProtocol = "H2",
+                certIssuer = "Cloudflare",
+                certDaysRemaining = 90,
+                headers = mapOf(
+                    "strict-transport-security" to "max-age=31536000; includeSubDomains; preload",
+                    "content-security-policy" to "default-src 'self'; object-src 'none'; frame-ancestors 'none'",
+                    "x-frame-options" to "DENY",
+                    "x-content-type-options" to "nosniff",
+                    "referrer-policy" to "strict-origin-when-cross-origin",
+                    "permissions-policy" to "camera=(), microphone=()",
+                ),
+                setCookies = listOf("sid=xyz; Secure; HttpOnly; SameSite=Strict"),
+                errorMessage = null,
+            ),
+            redirectsHttpToHttps = true,
+            dnsProbe = SiteSecurityAuditor.DnsHardeningProbe(
+                apexDomain = "example.com",
+                spfRecord = "v=spf1 -all",
+                dmarcRecord = "v=DMARC1; p=reject",
+                hasCaa = true,
+                dnssecValidated = true,
+            ),
+            latencyMs = 42,
+        )
+        assertEquals(100, strongReport.score)
+        assertEquals("A+", strongReport.grade)
+        assertEquals(0, strongReport.highCount)
+        assertEquals(0, strongReport.mediumCount)
+    }
+
+    @Test
+    fun appUpdateChecker_parsesReleasesAndComparesSemVer() {
+        assertEquals("octocat/VeilShield", AppUpdateChecker.normalizeRepoSlug("https://github.com/octocat/VeilShield.git"))
+        assertEquals("octocat/VeilShield", AppUpdateChecker.normalizeRepoSlug("octocat/VeilShield/releases"))
+        assertEquals(null, AppUpdateChecker.normalizeRepoSlug("not-a-repo"))
+
+        assertTrue(AppUpdateChecker.compareSemVer("v1.2", "1.1") > 0)
+        assertTrue(AppUpdateChecker.compareSemVer("1.10.0", "1.2.5") > 0)
+        assertEquals(0, AppUpdateChecker.compareSemVer("v1.1.0", "1.1"))
+        assertTrue(AppUpdateChecker.compareSemVer("1.0", "1.1") < 0)
+
+        assertTrue(AppUpdateChecker.isTrustedGitHubUrl("https://github.com/octocat/VeilShield/releases/tag/v1.2"))
+        assertFalse(AppUpdateChecker.isTrustedGitHubUrl("https://evil.example.com/fake.apk"))
+
+        val assets = listOf(
+            Triple("fake.apk", "https://evil.example.com/fake.apk", 1234L),
+            Triple("veilshield-v1.2.apk", "https://github.com/octocat/VeilShield/releases/download/v1.2/veilshield-v1.2.apk", 1950000L),
+        )
+
+        val parsed = AppUpdateChecker.buildUpdateInfo(
+            slug = "octocat/VeilShield",
+            currentVersion = "1.1",
+            tagName = "v1.2",
+            releaseName = "VeilShield v1.2",
+            body = "Added site auditor and updater.",
+            publishedAt = "2026-12-27T12:00:00Z",
+            htmlUrl = "https://github.com/octocat/VeilShield/releases/tag/v1.2",
+            assets = assets,
+        )
+        assertNotNull(parsed)
+        assertTrue(parsed!!.isUpdateAvailable)
+        assertEquals("1.2", parsed.latestVersion)
+        assertEquals("veilshield-v1.2.apk", parsed.apkAssetName)
+        assertEquals(1950000L, parsed.apkSizeBytes)
+
+        val upToDate = AppUpdateChecker.buildUpdateInfo(
+            slug = "octocat/VeilShield",
+            currentVersion = "1.2",
+            tagName = "v1.2",
+            releaseName = "VeilShield v1.2",
+            body = "Added site auditor and updater.",
+            publishedAt = "2026-12-27T12:00:00Z",
+            htmlUrl = "https://github.com/octocat/VeilShield/releases/tag/v1.2",
+            assets = assets,
+        )
+        assertNotNull(upToDate)
+        assertFalse(upToDate!!.isUpdateAvailable)
+    }
+
+    @Test
+    fun adBlockEngine_strictModeBlocksBypassCanariesAntiAdblockAndHeuristics() {
+        AdBlockEngine.updateFromPreferences(
+            UserPreferences(
+                blockAds = true,
+                blockTrackers = true,
+                blockTelemetry = true,
+                blockMalware = true,
+            )
+        )
+
+        // Strict DoH-bypass canary sinkholing
+        val firefoxCanary = AdBlockEngine.evaluate("use-application-dns.net")
+        assertTrue(firefoxCanary.blocked)
+        assertEquals(BlockCategory.ADS, firefoxCanary.category)
+
+        // Anti-adblock / ad-recovery domains
+        val antiAdblock = AdBlockEngine.evaluate("cdn.btloader.com")
+        assertTrue(antiAdblock.blocked)
+        assertEquals(BlockCategory.ADS, antiAdblock.category)
+
+        // Strict subdomain/token heuristics
+        val prefixAd = AdBlockEngine.evaluate("ads-cdn.randompublisher.org")
+        assertTrue(prefixAd.blocked)
+        assertEquals(BlockCategory.ADS, prefixAd.category)
+
+        val suffixTracker = AdBlockEngine.evaluate("mobile-tracker.randomapp.io")
+        assertTrue(suffixTracker.blocked)
+        assertEquals(BlockCategory.TRACKERS, suffixTracker.category)
+
+        // Safe domains remain unblocked
+        assertFalse(AdBlockEngine.evaluate("adobe.com").blocked)
+        assertFalse(AdBlockEngine.evaluate("ad.nl").blocked)
+        assertFalse(AdBlockEngine.evaluate("github.com").blocked)
+    }
+
+    @Test
+    fun deviceSecurityAuditor_scoresExposedWifiAndHardenedPhoneAccurately() {
+        val exposed = DeviceSecurityAuditor.evaluatePosture(
+            DeviceSecurityAuditor.RawDevicePosture(
+                transportType = "Wi-Fi",
+                isWifi = true,
+                isConnected = true,
+                wifiSecurityLabel = "OPEN (Unencrypted!)",
+                hasCaptivePortal = true,
+                isValidated = true,
+                proxyDetected = "192.168.1.50:8080",
+                vpnProtected = false,
+                privateDnsActive = false,
+                privateDnsHost = null,
+                dnsServers = listOf("192.168.1.1"),
+                metered = false,
+                deviceLockSecure = false,
+                storageEncrypted = false,
+                adbEnabled = true,
+                devModeEnabled = true,
+                rootIndicatorsFound = true,
+                securityPatchDate = "2024-01-05",
+                securityPatchAgeDays = 365L,
+                androidVersion = "Android 14 (API 34)",
+                deviceModel = "Test Phone",
+                hasLocalVaultPasskey = true,
+            )
+        )
+        assertTrue(exposed.score < 20)
+        assertEquals("F", exposed.grade)
+        assertEquals(DeviceCheckStatus.CRITICAL, exposed.wifi.safetyStatus)
+        assertTrue(exposed.criticalCount >= 4)
+        assertTrue(exposed.checks.any { it.id == "wifi_proxy" && it.status == DeviceCheckStatus.CRITICAL && it.fixSteps.size >= 3 })
+        assertTrue(exposed.checks.any { it.id == "usb_debug" && it.status == DeviceCheckStatus.CRITICAL && it.fixSteps.size >= 2 })
+        assertTrue(exposed.checks.any { it.id == "screen_lock" && it.status == DeviceCheckStatus.CRITICAL && it.fixSteps.size >= 2 })
+
+        val hardened = DeviceSecurityAuditor.evaluatePosture(
+            DeviceSecurityAuditor.RawDevicePosture(
+                transportType = "Wi-Fi",
+                isWifi = true,
+                isConnected = true,
+                wifiSecurityLabel = "WPA3-SAE (Strongest)",
+                hasCaptivePortal = false,
+                isValidated = true,
+                proxyDetected = null,
+                vpnProtected = true,
+                privateDnsActive = true,
+                privateDnsHost = "dns.quad9.net",
+                dnsServers = listOf("10.111.222.2"),
+                metered = false,
+                deviceLockSecure = true,
+                storageEncrypted = true,
+                adbEnabled = false,
+                devModeEnabled = false,
+                rootIndicatorsFound = false,
+                securityPatchDate = "2026-12-05",
+                securityPatchAgeDays = 22L,
+                androidVersion = "Android 15 (API 35)",
+                deviceModel = "Pixel 9",
+                hasLocalVaultPasskey = true,
+            )
+        )
+        assertEquals(100, hardened.score)
+        assertEquals("A+", hardened.grade)
+        assertEquals(0, hardened.criticalCount)
+        assertEquals(0, hardened.warningCount)
+        assertEquals(DeviceCheckStatus.SAFE, hardened.wifi.safetyStatus)
+        assertEquals("WI-FI SHIELDED BY VPN", hardened.wifi.safetyVerdict)
     }
 }

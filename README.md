@@ -4,10 +4,10 @@
 
 # VeilShield
 
-### Lightweight Zero-Log Android Privacy Engine · Encrypted DoH VPN · Universal Ad Sinkhole
+### Lightweight Zero-Log Android Cybersecurity & Privacy Engine · Strict Ad Sinkhole · Phone & Wi-Fi Auditor · Site Scanner
 
 [![Release](https://img.shields.io/badge/Release-v1.1-10B981?style=for-the-badge)](CHANGELOG.md)
-[![Download APK](https://img.shields.io/badge/Download-APK%20v1.1%20(4.4%20MB)-059669?style=for-the-badge&logo=android&logoColor=white)](app/release_apk/veilshield-v1.1-debug.apk?raw=true)
+[![Download APK](https://img.shields.io/badge/Download-APK%20v1.1%20(4.5%20MB)-059669?style=for-the-badge&logo=android&logoColor=white)](app/release_apk/veilshield-v1.1-debug.apk?raw=true)
 [![Android](https://img.shields.io/badge/Android-7.0%2B%20(API%2024%2B)-0F172A?style=for-the-badge&logo=android&logoColor=3DDC84)](#building-from-source)
 [![License](https://img.shields.io/badge/License-MIT-38BDF8?style=for-the-badge)](LICENSE)
 
@@ -27,13 +27,13 @@ Install VeilShield directly on your Android device—no app store account, no tr
 
 | Artifact | Version | Size | Direct Raw Download |
 | :--- | :---: | :---: | :--- |
-| **VeilShield Android APK** | `v1.1` (code `2`) | `4.4 MB` (`~1.8 MB` release) | **[Download veilshield-v1.1-debug.apk (Raw)](app/release_apk/veilshield-v1.1-debug.apk?raw=true)** |
+| **VeilShield Android APK** | `v1.1` (code `2`) | `4.5 MB` (`~1.8 MB` release) | **[Download veilshield-v1.1-debug.apk (Raw)](app/release_apk/veilshield-v1.1-debug.apk?raw=true)** |
 
 <details>
 <summary><strong>Verify APK SHA-256 Integrity Checksum</strong></summary>
 
 ```text
-8cefabfa28211a130d40f531eb1e2defa5c935e5095f2f1845bd7e9d4bb07824  veilshield-v1.1-debug.apk
+6532e5aebecccc6615974edb0ea0591048b50763714fde4ac7a56b2728e1b147  veilshield-v1.1-debug.apk
 ```
 
 Verify locally after downloading:
@@ -52,7 +52,7 @@ Most privacy and ad-blocking apps ship heavy binaries, log DNS queries to SQLite
 | :--- | :---: | :---: |
 | **APK Size** | **1.8 MB** (5-pass R8 + custom vectors) | 25 – 90 MB |
 | **On-Disk Query Logs** | **0 Bytes** (strictly volatile RAM) | SQLite / analytics DB |
-| **Universal Ad Blocking** | **Double-Layer** (320+ rules + heuristics + CNAME uncloaking + AdGuard DoH) | Single static list |
+| **Strict Ad Blocking** | **Double-Layer Strict** (450+ rules + anti-adblock + DoH-bypass canaries + CNAME uncloaking + AdGuard DoH) | Single static list |
 | **Live Encryption Proof** | **Real TLS 1.3 cipher, X.509 SHA-256 & OS `TRANSPORT_VPN`** | Static "Connected" badge |
 | **Account & Onboarding** | **One-time local code** (`PBKDF2-HMAC-SHA256`, no email) | Email / cloud login |
 | **Idle Battery Wakeups** | **0 / hour** (event-driven coroutine coalescer) | Periodic polling timers |
@@ -65,7 +65,7 @@ Most privacy and ad-blocking apps ship heavy binaries, log DNS queries to SQLite
 ```mermaid
 flowchart LR
     A[Android Apps<br/>IPv4 & IPv6 DNS] --> B[VeilVpnService<br/>Local TUN Interface]
-    B --> C{Layer 1: AdBlockEngine<br/>320+ Rules + Smart Heuristics}
+    B --> C{Layer 1: Strict AdBlockEngine<br/>450+ Rules + Anti-Adblock + Heuristics}
     C -->|Ad / Game SDK /<br/>Tracker / Malware| D[Instant Local Sinkhole<br/>0.0.0.0 / :: / NXDOMAIN]
     C -->|Permitted| E{128-Entry Volatile<br/>RAM LRU Cache}
     E -->|Cache Hit| A
@@ -81,11 +81,14 @@ flowchart LR
 ## Core Capabilities
 
 - **100% On-Device Local VPN (`VpnService`)**: Intercepts IPv4 (`10.111.222.2`) & IPv6 (`fd00:1::2`) UDP port-53 traffic locally via a full RFC 791 / RFC 8200 / RFC 1035 packet engine without sending your traffic through unknown VPN servers.
-- **Always-On Universal Ad & Tracker Sinkhole**: Automatically blocks 320+ curated ad-serving domains (web banners, pop-ups, mobile game SDKs like Unity/AppLovin/IronSource/Vungle/Mintegral, YouTube/Google video ads, Meta/TikTok trackers, OEM telemetry, and cryptominers), plus heuristic ad-subdomain matching and first-party **CNAME-cloaking detection**—with custom blocklist/allowlist overrides and a live domain tester.
+- **Always-On Strict Ad & Tracker Sinkhole**: Aggressively blocks 450+ curated ad-serving domains (web banners, pop-ups, anti-adblock/ad-recovery scripts, browser DoH-bypass canaries, mobile game SDKs like Unity/AppLovin/IronSource/Vungle/Mintegral, YouTube/Google video ads, Prebid/RTB exchanges, Meta/TikTok trackers, OEM telemetry, and cryptominers), plus strict subdomain/token heuristics, first-party **CNAME-cloaking detection**, and filtered Quad9 DoH fallback—with custom blocklist/allowlist overrides and a live domain tester.
+- **Phone & Wi-Fi Security Auditor**: Zero-new-permission device and network posture scanner in the Leaks/Cybersecurity tab that inspects active Wi-Fi safety (captive portals, HTTP proxy MITM, encryption cipher on API 31+, VPN/Private DNS protection, active DNS servers) alongside Android OS hardening (screen lock, storage encryption, security patch age, USB debugging/ADB, developer options, root/test-keys indicators), scored 0–100 (A+ to F) with one-tap remediation shortcuts.
 - **Live Cryptographic Encryption Proof**: One-tap verification on the Shield dashboard displaying the actual negotiated **TLS 1.3** version, AEAD cipher suite, X.509 certificate **SHA-256** fingerprint, Android OS `TRANSPORT_VPN` state, plaintext leak counter, and remote edge trace.
 - **Real-Time "Blocked by App" Analytics**: Uses Android Q+ `ConnectivityManager.getConnectionOwnerUid` (with domain-ecosystem classification fallback) to visualize blocked requests per app strictly in volatile RAM.
 - **One-Time Local Vault Setup**: First launch generates an anonymous offline Vault ID (`VS-XXXX-XXXX`) and stores a 32,768-iteration salted **PBKDF2-HMAC-SHA256** hash verified in constant time (`MessageDigest.isEqual`). Future launches open directly to Shield, with a manual **Lock Vault** control always available in Privacy settings.
+- **Passive Website Security & Hardening Auditor**: Enter any public domain or URL in the Leaks tab to evaluate TLS 1.3 & certificate health, HTTP→HTTPS redirects, OWASP headers (`HSTS`, `CSP`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`), cookie flags (`Secure`/`HttpOnly`/`SameSite`), server version disclosure, and DNS anti-spoofing (`SPF`, `DMARC`, `CAA`, `DNSSEC`)—complete with A+ to F grading and tap-to-copy remediation configs.
 - **Breach Intelligence & k-Anonymity**: On-demand email exposure reports (XposedOrNot) with local watchlist plus HIBP **k-Anonymity** password checks where only the first 5 SHA-1 hex characters ever leave device memory.
+- **In-App GitHub Releases Updater**: Zero-permission update checker in Privacy settings that queries your configured GitHub repository (`owner/repo`) on demand, compares SemVer versions against the installed build, displays release notes, and opens verified GitHub release/APK download links in your browser.
 - **Hardening & Split Tunneling**: Strict DoH fail-closed mode, IPv6 leak guard, IP masking, WireGuard config validation, Pure OLED Black mode, and zero-permission app exclusion.
 
 ---
@@ -146,9 +149,12 @@ VeilShield/
 │       │   │   ├── PreferencesRepository.kt # Local DataStore preferences (zero cloud sync)
 │       │   │   └── VaultCrypto.kt           # Salted PBKDF2-HMAC-SHA256 & Vault Account IDs
 │       │   ├── network/
-│       │   │   └── PrivacyNetworkClient.kt  # Live TLS proof, IP exposure, DoH probes, XposedOrNot & HIBP
+│       │   │   ├── AppUpdateChecker.kt      # Zero-permission GitHub Releases SemVer update checker
+│       │   │   ├── DeviceSecurityAuditor.kt # Zero-permission Phone OS hardening & Wi-Fi safety auditor
+│       │   │   ├── PrivacyNetworkClient.kt  # Live TLS proof, IP exposure, DoH probes, XposedOrNot & HIBP
+│       │   │   └── SiteSecurityAuditor.kt   # Passive TLS, OWASP headers, cookies & DNS (SPF/DMARC/CAA) auditor
 │       │   ├── vpn/
-│       │   │   ├── AdBlockEngine.kt         # 320+ rules, heuristic subdomain matcher & CNAME uncloaker
+│       │   │   ├── AdBlockEngine.kt         # Strict 450+ rules, anti-adblock, DoH-bypass canaries & CNAME uncloaker
 │       │   │   ├── DnsPacketUtils.kt        # IPv4/IPv6 UDP/DNS parser, CNAME inspector & NXDOMAIN builder
 │       │   │   ├── VpnStateHolder.kt        # Lock-free atomic RAM counters & event signal
 │       │   │   └── VeilVpnService.kt        # Local VpnService, UID owner attribution & DoH forwarder

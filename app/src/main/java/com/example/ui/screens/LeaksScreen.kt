@@ -55,8 +55,10 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.BreachDetail
+import com.example.data.DeviceSecurityReport
 import com.example.data.EmailBreachReport
 import com.example.data.PasswordLeakResult
+import com.example.data.SiteSecurityReport
 import com.example.data.UiAsyncState
 import com.example.data.UserPreferences
 import com.example.ui.components.GlassShimmerBlock
@@ -82,9 +84,14 @@ import java.util.Locale
 @Composable
 fun LeaksScreen(
     prefs: UserPreferences,
+    vpnConnected: Boolean,
+    deviceSecurityReport: DeviceSecurityReport?,
     emailScanState: UiAsyncState<EmailBreachReport>,
     watchedReports: Map<String, UiAsyncState<EmailBreachReport>>,
     passwordCheckState: UiAsyncState<PasswordLeakResult>,
+    siteAuditState: UiAsyncState<SiteSecurityReport>,
+    onScanDevice: () -> Unit,
+    onEnableShield: () -> Unit,
     onScanEmail: (String, Boolean) -> Unit,
     onWatchEmail: (String) -> Unit,
     onRemoveWatchedEmail: (String) -> Unit,
@@ -92,9 +99,12 @@ fun LeaksScreen(
     onClearWatched: () -> Unit,
     onCheckPassword: (String) -> Unit,
     onClearPasswordCheck: () -> Unit,
+    onAuditSite: (String) -> Unit,
+    onClearSiteAudit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var selectedMode by remember { mutableIntStateOf(0) } // 0 = Email Tracker, 1 = Password k-Anon
+    var selectedMode by remember { mutableIntStateOf(0) } // 0 = Device/Wi-Fi, 1 = Site, 2 = Email, 3 = Password
+    var siteInput by remember { mutableStateOf("") }
     var emailInput by remember { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
@@ -114,12 +124,18 @@ fun LeaksScreen(
             Spacer(Modifier.height(10.dp))
 
             SectionHeader(
-                title = "Breach Intelligence",
-                subtitle = "Public leak lookup & zero-knowledge k-Anonymity check",
+                title = "Cybersecurity Suite",
+                subtitle = "Phone & Wi-Fi safety, website audit, breach & password checks",
                 trailing = {
+                    val (pillLabel, pillColor) = when (selectedMode) {
+                        0 -> "DEVICE AUDIT" to EmeraldPrimary
+                        1 -> "SITE AUDIT" to EmeraldPrimary
+                        2 -> "XPOSEDORNOT" to CyanAccent
+                        else -> "K-ANON SHA1" to EmeraldPrimary
+                    }
                     StatusPill(
-                        label = if (selectedMode == 0) "XPOSEDORNOT" else "K-ANON SHA1",
-                        accentColor = if (selectedMode == 0) CyanAccent else EmeraldPrimary,
+                        label = pillLabel,
+                        accentColor = pillColor,
                     )
                 },
             )
@@ -131,20 +147,39 @@ fun LeaksScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(modifier = Modifier.padding(4.dp)) {
+                Row(
+                    modifier = Modifier.padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     SegmentTab(
-                        label = "Email Tracker",
+                        label = "Phone",
                         selected = selectedMode == 0,
-                        accent = CyanAccent,
+                        accent = EmeraldPrimary,
                         onClick = { selectedMode = 0 },
+                        testTag = "leaks_tab_device",
+                        modifier = Modifier.weight(1f),
+                    )
+                    SegmentTab(
+                        label = "Site",
+                        selected = selectedMode == 1,
+                        accent = EmeraldPrimary,
+                        onClick = { selectedMode = 1 },
+                        testTag = "leaks_tab_site",
+                        modifier = Modifier.weight(1f),
+                    )
+                    SegmentTab(
+                        label = "Email",
+                        selected = selectedMode == 2,
+                        accent = CyanAccent,
+                        onClick = { selectedMode = 2 },
                         testTag = "leaks_tab_email",
                         modifier = Modifier.weight(1f),
                     )
                     SegmentTab(
-                        label = "Password Check",
-                        selected = selectedMode == 1,
+                        label = "Pass",
+                        selected = selectedMode == 3,
                         accent = EmeraldPrimary,
-                        onClick = { selectedMode = 1 },
+                        onClick = { selectedMode = 3 },
                         testTag = "leaks_tab_password",
                         modifier = Modifier.weight(1f),
                     )
@@ -152,6 +187,21 @@ fun LeaksScreen(
             }
 
             if (selectedMode == 0) {
+                PhoneSecuritySection(
+                    report = deviceSecurityReport,
+                    vpnConnected = vpnConnected,
+                    onScanDevice = onScanDevice,
+                    onEnableShield = onEnableShield,
+                )
+            } else if (selectedMode == 1) {
+                SiteAuditSection(
+                    siteInput = siteInput,
+                    onSiteInputChange = { siteInput = it },
+                    siteAuditState = siteAuditState,
+                    onAuditSite = onAuditSite,
+                    onClearAudit = onClearSiteAudit,
+                )
+            } else if (selectedMode == 2) {
                 // Email Scanner Card
                 VeilCard {
                     Row(

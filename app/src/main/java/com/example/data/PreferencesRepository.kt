@@ -38,6 +38,7 @@ class PreferencesRepository(private val context: Context) {
         val EXCLUDED_PACKAGES = stringSetPreferencesKey("excluded_packages")
         val WATCHED_EMAILS = stringSetPreferencesKey("watched_emails")
         val WIREGUARD_SUMMARY = stringPreferencesKey("wireguard_summary")
+        val UPDATE_REPO_SLUG = stringPreferencesKey("update_repo_slug")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.veilPreferencesStore.data.map { prefs ->
@@ -64,6 +65,7 @@ class PreferencesRepository(private val context: Context) {
             excludedPackages = prefs[Keys.EXCLUDED_PACKAGES] ?: emptySet(),
             watchedEmails = prefs[Keys.WATCHED_EMAILS] ?: emptySet(),
             wireGuardConfigSummary = prefs[Keys.WIREGUARD_SUMMARY] ?: "",
+            updateRepoSlug = prefs[Keys.UPDATE_REPO_SLUG] ?: "",
         )
     }
 
@@ -201,6 +203,12 @@ class PreferencesRepository(private val context: Context) {
     suspend fun saveWireGuardSummary(summary: String) {
         context.veilPreferencesStore.edit { prefs ->
             prefs[Keys.WIREGUARD_SUMMARY] = summary
+        }
+    }
+
+    suspend fun setUpdateRepoSlug(slug: String) {
+        context.veilPreferencesStore.edit { prefs ->
+            prefs[Keys.UPDATE_REPO_SLUG] = slug.trim()
         }
     }
 
